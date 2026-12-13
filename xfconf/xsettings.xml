@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Adwaita"/>
+    <property name="IconThemeName" type="string" value="Adwaita"/>
+    <property name="DoubleClickTime" type="int" value="800"/>
+    <property name="DoubleClickDistance" type="int" value="90"/>
+    <property name="CursorBlink" type="bool" value="true"/>
+    <property name="CursorBlinkTime" type="int" value="600"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <property name="FontName" type="string" value="DejaVu Sans 18"/>
+    <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 15"/>
+    <property name="IMModule" type="string" value="fcitx"/>
+    <property name="DecorationLayout" type="string" value="icon:close"/>
+    <property name="DialogsUseHeader" type="bool" value="true"/>
+    <property name="TitlebarFontName" type="string" value="DejaVu Sans Bold 16"/>
+    <property name="ToolbarStyle" type="string" value="GTK_TOOLBAR_ICONS"/>
+    <property name="ShowInputMethodMenu" type="bool" value="true"/>
+    <property name="ShowUnicodeMenu" type="bool" value="false"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="DPI" type="int" value="140"/>
+    <property name="Antialias" type="int" value="1"/>
+    <property name="HintStyle" type="string" value="hintnone"/>
+    <property name="RGBA" type="string" value="rgb"/>
+    <property name="Resolution" type="int" value="140"/>
+  </property>
+  <property name="Xcursor" type="empty">
+    <property name="Theme" type="string" value="Adwaita"/>
+    <property name="Size" type="int" value="36"/>
+  </property>
+</channel>

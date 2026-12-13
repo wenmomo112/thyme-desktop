@@ -4,7 +4,7 @@
 
 设备：**Xiaomi Mi 10S（codename `thyme` / M2102J2SC / SM8250-AC，骁龙 870）**
 系统：**Linux 7.2.0-rc5-sm8250-modem + Ubuntu 26.04 rootfs（ext4，写在 userdata 分区）**
-桌面：**Xorg(modesetting) + openbox + tint2 + xfce4-terminal + fcitx5 拼音 + xvkbd**
+桌面：**Xorg(modesetting) + XFCE 4.18（xfwm4 / xfce4-panel / thunar / xfce4-settings）+ fcitx5 拼音 + xvkbd + noVNC 投屏**
 
 ![桌面](screenshots/f_a.jpg)
 ![带虚拟键盘](screenshots/f_b.jpg)
@@ -39,14 +39,38 @@ ABL → boot_a(thyme-menu.img, v1 header)
 
 ## 2. 桌面长什么样
 
-- **面板**：tint2 底部 92px，`panel_items = LTC` —— 4 个自绘图标启动器（终端 / 键盘 / 文件 / 浏览器）+ 任务栏 + 时钟
-- **壁纸**：`feh --bg-fill` 铺 1080×2340 竖图
-- **终端**：`xfce4-terminal` 全屏欢迎面板（内核/内存/无线/地址/命令提示），退出即回 shell
-- **虚拟键盘**：`xvkbd` 贴底 1080×400，`-xrm` 把字体顶到 34px，面板「键」按钮一键开合
-- **输入法**：`fcitx5 + pinyin`，开机即 pinyin，候选窗字号 `Noto Sans CJK SC 18`
-- **窗口管理**：openbox，右键菜单自建（去掉缺失的 `debian-menu.xml` 依赖）
+第一阶段是 `openbox + tint2 + 自写脚本`，能跑但「不完整」；第二阶段换成 **XFCE 4.18**（apt 里的 arm64 官方包），
+自写的那套只保留真正缺的部分（WiFi 因为没有 NetworkManager 才自己写）。
 
-关键设计：整个桌面跑在一条 `dbus-run-session -- desktop-session` 里，这样 fcitx5、tint2、终端共享同一条 session bus，输入法切换才能被 GTK 应用感知。
+- **窗口管理**：`xfwm4`，主题 `Default-xhdpi`，标题 16px，按钮布局 `|C`（手机上只留关闭键，双击标题最大化）
+- **面板**：`xfce4-panel` 底部 96px，8 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 网 / 投屏 / 全部设置，右侧时钟 + 电量
+- **设置**：面板「设置」= 自写中心（WiFi 扫描连接、亮度、旋转、字号、输入法、息屏超时）；「全部设置」= `xfce4-settings-manager`（显示/键盘/外观/触摸/电源全套）
+- **文件**：`thunar`（单击打开、图标视图、缩略图），桌面项 `thyme-file.desktop`
+- **壁纸**：`feh --bg-fill` 铺 1080×2340 竖图
+- **终端**：`xfce4-terminal` 启动即欢迎面板（内核/内存/无线/地址/命令提示）
+- **虚拟键盘**：`xvkbd` 贴底 1080×400，`-xrm` 把字体顶到 34px，面板「键」一键开合
+- **输入法**：`fcitx5 + pinyin`，面板「中英」= `fcitx5-remote -t`，一步切中/英
+- **字号档位**：`thyme-scale 0|1|2|3` 一次改 xsettings 字体 + 面板高度 + 时钟字号 + 键盘字号 + 终端字体
+
+关键设计：整个桌面跑在一条 `dbus-run-session -- desktop-session` 里（`xfwm4 → xfsettingsd → fcitx5 → xfce4-panel → screen-guard → 投屏`），
+这样 fcitx5、面板、终端共享同一条 session bus，输入法切换才能被 GTK 应用感知。
+xfconf 的四个通道母本在 `xfconf/`，换机或重装可整目录覆盖回去（注意先杀 `xfconfd` 再写盘，否则会被缓存写回）。
+
+## 2.5 投屏：浏览器里看真机
+
+协议选的是 Linux 上最成熟的一套：**RFB(VNC) + WebSocket 桥接 + noVNC 前端**
+（来源那套远程桌面 `xvfb + x11vnc + fluxbox + noVNC` 也是这个协议栈，区别是我们抓真实 `:0` 屏而不是虚拟屏）。
+
+```sh
+x11vnc -display :0 -rfbport 5901 -localhost -rfbauth ~/.thyme-cast.pass \
+       -forever -shared -repeat -wait 20 -defer 20 -speeds lan
+websockify --web /usr/share/novnc 6080 127.0.0.1:5901
+```
+
+- 面板点「投屏」（或 `thyme-cast start`），会打印 `http://<手机IP>:6080/vnc.html` 和 6 位口令
+- 电脑浏览器直接打开，无需装客户端；点击等于手指点击，键盘走 fcitx5 拼音
+- 投屏期间 `screen-guard` 看到 `/run/thyme-cast-active` 就不息屏（内存/CPU/容器照常）
+- Miracast 不适用（这版内核没有 WFD 驱动）；RDP 会和 `:0` 抢会话；scrcpy 是 adb 通道用不上 —— 细节见 `docs/xfce-and-cast.md`
 
 ## 3. 触控：从「模拟鼠标」到 1:1 绝对定位
 
@@ -122,18 +146,22 @@ thyme-desktop-project/
 │   ├── ARCHITECTURE.md        # 启动链、分区、init、gadget
 │   ├── INPUT-AND-TOUCH.md     # 触控排查全过程（含所有失败路径）
 │   ├── POWER-AND-SCREEN.md    # 息屏/背光/DPMS/无 RTC 校时
+│   ├── xfce-and-cast.md       # 桌面栈迁移到 XFCE + 投屏协议选型与实现
 │   └── GAPS.md                # 与成熟移动 Linux 的差距清单
+├── xfconf/                    # XFCE 四通道母本：xsettings/xfwm4/thunar/panel/power
 ├── scripts/
 │   ├── desktop                # start/stop/restart/status/shot
-│   ├── desktop-session        # 会话总入口（openbox/tint2/终端/fcitx5/screen-guard）
+│   ├── desktop-session        # 会话总入口（xfwm4→xfsettingsd→fcitx5→panel→screen-guard→投屏）
 │   ├── desktop-welcome        # 中文欢迎面板
+│   ├── thyme-scale            # 0~3 档统一改字号/面板高度/键盘字号
+│   ├── thyme-cast             # 投屏开关（x11vnc + websockify + noVNC）
 │   ├── kbd-toggle             # xvkbd 开合
 │   ├── wifi                   # wpa_cli 封装（status/list/connect/disconnect/ip）
 │   ├── thyme-svc              # 20s 巡检守护
 │   ├── thyme-boot.sh          # 开机钩子 8 段
-│   ├── screen-guard           # 息屏守护
+│   ├── screen-guard           # 息屏守护（投屏时常亮）
 │   ├── xorg.conf              # 只有 Device/Monitor/Screen，输入交给 udev
-│   ├── tint2rc                # 面板配置（tint2 17 新语法）
+│   ├── tint2rc                # 旧版 tint2 面板配置（保留备查）
 │   ├── harness/               # Windows 侧驱动脚本：ssh 远程执行、串口抓取、镜像验证矩阵
 │   └── lab/                   # 设备上跑过的中间版本脚本，迭代过程可追溯
 ├── worklog/                   # 当时的原始笔记（PROGRESS/REPORT/RUNBOOK/FIRMWARE + 备份清单）
@@ -147,16 +175,19 @@ thyme-desktop-project/
 前提：已经能用 `flash boot_a` 刷入带 v1 header 的 `thyme-menu.img`，`userdata` 上是 ext4 rootfs。
 
 ```sh
-# 1) 装依赖
-apt-get install -y xserver-xorg-core xserver-xorg-video-modesetting openbox tint2 \
-  xfce4-terminal xvkbd feh fcitx5 fcitx5-chinese-addons fonts-wqy-zenhei udev
-# 2) 部署脚本
+# 1) 装依赖（桌面用 XFCE 官方 arm64 包，不手搓）
+apt-get install -y xserver-xorg-core xserver-xorg-video-modesetting \
+  xfce4-session xfwm4 xfce4-panel xfce4-settings xfce4-power-manager \
+  xfce4-power-manager-plugins xfce4-appfinder xfce4-terminal thunar thunar-volman tumbler \
+  xvkbd feh fcitx5 fcitx5-chinese-addons fonts-wqy-zenhei udev x11vnc novnc websockify
+# 2) 部署脚本与配置
 install -m755 scripts/* /usr/local/bin/
 install -m644 scripts/xorg.conf /etc/X11/xorg.conf
+mkdir -p /root/.config/xfce4/xfconf/xfce-perchannel-xml && cp xfconf/*.xml $_
 # 3) 开机钩子
 install -m755 scripts/thyme-boot.sh /etc/thyme-boot.sh
-# 4) 启动
-desktop start
+# 4) 启动桌面 + 投屏
+desktop start && thyme-cast start
 ```
 
 ## 8. 和成熟移动 Linux 的差距
@@ -170,7 +201,8 @@ desktop start
 | 音频 | 只有 Loopback 声卡，无真实 codec | 完整播放/录音 | 硬缺口，需补 ASoC 通路 |
 | 相机 | `/dev/video0/1` 存在，无用户态 | 完整相机栈 | 只有节点 |
 | 输入法 | fcitx5 拼音（GTK 生效） | 系统级全局 | XIM 缺失，纯 X 程序打不了中文 |
-| 桌面 | openbox + tint2 + 单终端为主 | 应用抽屉、通知、多任务 | 无通知守护、无窗口切换手势 |
+| 桌面 | XFCE（xfwm4/panel/thunar/settings）| 应用抽屉、通知、多任务 | 结构追平，缺移动端手势与通知聚合 |
+| 投屏 | VNC(RFB)+WebSocket+noVNC，浏览器直看真机 | 系统级 Cast/Miracast | 缺系统级发现与硬件编码 |
 | 管理 | shell 脚本 + 巡检守护 | systemd 单元、OTA | 无 systemd/OTA/权限模型 |
 | 安全 | 无锁屏，SSH 仅公钥 | 锁屏 + SELinux | 无锁屏 |
 
@@ -184,6 +216,9 @@ desktop start
 - `xinput test`(core) 看不到按钮事件，要看 `xinput test-xi2`
 - Ubuntu 的 fcitx5 没带 XIM 模块（`Cannot find libxim`），`xterm` 打不了中文，必须换 GTK 终端
 - 面板配置是 tint2 17 新语法：`background_color` + `background id` 块，旧的 `backgrounds/panel_background_id` 会报 invalid option
+- XFCE 换面板配置：**先杀 `xfconfd`（它会把内存里的旧值刷回 XML）→ 再覆盖 XML → 再整会话重启**，否则永远读到旧的 `plugin-ids`
+- 一个 `launcher` 插件里放多个 app，面板只显示第一个 + 下拉箭头；要所有图标都露出来，必须每项一个 launcher 插件
+- `scp` 在这套作者 init 下不可用（`subsystem request failed`），传文件用 `ssh "printf '%s' '<base64>' | base64 -d > path"` 单命令反而稳
 
 ## 10. 过程日志与产物（原始证据）
 
