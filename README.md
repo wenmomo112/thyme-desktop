@@ -6,9 +6,9 @@
 系统：**Linux 7.2.0-rc5-sm8250-modem + Ubuntu 26.04 rootfs（ext4，写在 userdata 分区）**
 桌面：**Xorg(modesetting) + openbox + tint2 + xfce4-terminal + fcitx5 拼音 + xvkbd**
 
-![桌面](screenshots/f_a.png)
-![带虚拟键盘](screenshots/f_b.png)
-![拼音候选窗](screenshots/im-demo3-crop.png)
+![桌面](screenshots/f_a.jpg)
+![带虚拟键盘](screenshots/f_b.jpg)
+![拼音候选窗](screenshots/im-demo3-crop.jpg)
 
 ---
 
@@ -183,3 +183,4 @@ desktop start
 ## 10. 许可
 
 MIT。作者 init 与 `thyme-menu.img` 沿用原项目（`thyme-mainline`）的分发方式，本仓库只包含我们自己写的部署脚本与文档。
+

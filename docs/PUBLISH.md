@@ -85,7 +85,7 @@ git push -u origin main
 发布时建议：
 - 仓库描述：`Xiaomi Mi 10S (thyme) → mainline Linux + Ubuntu + touch-friendly desktop`
 - Topics：`xiaomi-10s` `thyme` `sm8250` `mainline-linux` `ubuntu` `x11` `libinput` `postmarketos`
-- 首图用 `screenshots/f_a.png`（桌面），第二张 `f_b.png`（键盘），第三张 `im-demo3-crop.png`（拼音候选窗）
+- 首图用 `screenshots/f_a.jpg`（桌面），第二张 `f_b.jpg`（键盘），第三张 `im-demo3-crop.jpg`（拼音候选窗）
 
 ## 各平台的差异处理
 
@@ -96,3 +96,4 @@ git push -u origin main
 | 掘金 / CSDN | 突出「evdev vs libinput」的技术分析，代码块保留，标题偏技术 |
 | XDA | 英文，重点是 boot header 与 AVB 那两段，附 dmesg |
 | B 站 | 录 30 秒：解锁 → 桌面出现 → 手指点图标 → 键盘弹出 → 打「你好」 |
+
