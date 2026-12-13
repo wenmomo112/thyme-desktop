@@ -1,30 +1,25 @@
 #!/bin/sh
-# 只做两件事：背光归零 + DPMS off；内存、进程、容器全部保持运行
-# 亮度以 /run/thyme-brightness 为准（设置中心改亮度会写这里），唤醒时恢复用户设的值
-# 投屏中（/run/thyme-cast-active 存在）不再自动息屏
-BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
-LOG=/tmp/screen-guard.log
+# 空闲息屏守护：到点调 thyme-screen off（只熄屏，不动内存）
+# - 自动熄屏（idle）：触摸/点屏可唤醒
+# - 电源键熄屏：由 thyme-powerkey 置手动锁 /run/thyme-screen-off，本守护不会自动亮屏（再按电源键唤醒）
+# - 投屏中（/run/thyme-cast-active 存在）：保持常亮
 [ -f /etc/thyme-screen.conf ] && . /etc/thyme-screen.conf
 TIMEOUT=${TIMEOUT:-180}
-BLANK_BRIGHTNESS=${BLANK_BRIGHTNESS:-0}
-MAXBR=2047
-[ -n "$BL" ] && [ -r "$BL/max_brightness" ] && MAXBR=$(cat "$BL/max_brightness")
+LOG=/var/log/thyme-screen.log
+FLAG=/run/thyme-screen-off
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
-off=0
-log "启动：timeout=${TIMEOUT}s backlight=$BL"
+log "screen-guard 启动：timeout=${TIMEOUT}s"
 
 while : ; do
-	# 投屏期间保持常亮
+	# 手动熄屏（电源键）：优先于投屏常亮，只等电源键来唤醒
+	if [ -f "$FLAG" ]; then
+		sleep 2
+		continue
+	fi
+
 	if [ -f /run/thyme-cast-active ]; then
-		if [ "$off" -eq 1 ]; then
-			DISPLAY=:0 xset dpms force on >/dev/null 2>&1
-			V=$(cat /run/thyme-brightness 2>/dev/null)
-			[ -z "$V" ] && V=$MAXBR
-			[ -n "$BL" ] && echo "$V" > "$BL/brightness" 2>/dev/null
-			off=0
-			log "投屏中 → 保持常亮"
-		fi
+		[ "$(/usr/local/bin/thyme-screen status)" = "off" ] && /usr/local/bin/thyme-screen on
 		sleep 3
 		continue
 	fi
@@ -32,18 +27,12 @@ while : ; do
 	idle=$(DISPLAY=:0 xprintidle 2>/dev/null)
 	[ -z "$idle" ] && { sleep 2; continue; }
 	thr=$((TIMEOUT * 1000))
-	if [ "$off" -eq 0 ] && [ "$idle" -ge "$thr" ]; then
-		[ -n "$BL" ] && echo "$BLANK_BRIGHTNESS" > "$BL/brightness" 2>/dev/null
-		DISPLAY=:0 xset dpms force off >/dev/null 2>&1
-		off=1
-		log "息屏（空闲 ${idle}ms），背光→${BLANK_BRIGHTNESS}，DPMS off"
-	elif [ "$off" -eq 1 ] && [ "$idle" -lt "$thr" ]; then
-		V=$(cat /run/thyme-brightness 2>/dev/null)
-		[ -z "$V" ] && V=$MAXBR
-		DISPLAY=:0 xset dpms force on >/dev/null 2>&1
-		[ -n "$BL" ] && echo "$V" > "$BL/brightness" 2>/dev/null
-		off=0
-		log "唤醒，背光→${V}"
+	st=$(/usr/local/bin/thyme-screen status)
+
+	if [ "$st" = "on" ] && [ "$idle" -ge "$thr" ]; then
+		/usr/local/bin/thyme-screen off --auto
+	elif [ "$st" = "off" ] && [ "$idle" -lt "$thr" ]; then
+		/usr/local/bin/thyme-screen on
 	fi
 	sleep 1
 done

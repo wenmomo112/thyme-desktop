@@ -6,6 +6,11 @@
 系统：**Linux 7.2.0-rc5-sm8250-modem + Ubuntu 26.04 rootfs（ext4，写在 userdata 分区）**
 桌面：**Xorg(modesetting) + XFCE 4.18（xfwm4 / xfce4-panel / thunar / xfce4-settings）+ fcitx5 拼音 + xvkbd + noVNC 投屏**
 
+> **这一页不是从零开始的。** 内核移植、`thyme-menu.img`（v1 boot header + 追加 DTB）和 initramfs 里的 init，全部来自
+> [yuweiyuan8/linux-xiaomi-thyme-mainline](https://github.com/yuweiyuan8/linux-xiaomi-thyme-mainline)；
+> 本仓库只做它上面的那一层：把 rootfs 换成 Ubuntu、把桌面做出来、把触摸/输入法/投屏/监控补齐。
+> 完整致谢见 [第 12 节](#12-致谢与第三方组件)。
+
 ![桌面](screenshots/f_a.jpg)
 ![带虚拟键盘](screenshots/f_b.jpg)
 ![拼音候选窗](screenshots/im-demo3-crop.jpg)
@@ -98,11 +103,14 @@ CPU     13%   内存 2160 / 11409 MB (19%)
 | 项 | 现状 |
 |---|---|
 | 触摸 / 按键 / 显示 / 背光 / 电池 / 温度 / WiFi / 视频硬解 | 已通 |
+| 移动网络 / SIM | **未通**：固件已从 Android 分区搬到 `/lib/firmware`，卡在高通 SCM/TZ 认证（`-22`），见 `docs/modem.md` |
 | 相机 | **未通**：`/dev/video0,1` 是 Venus 编解码器，设备树无 CAMSS/CSI/sensor |
 | 加速度/光线等传感器 | **未通**：`iio:device*` 只有 PMIC 的 ADC，I²C 上扫不到 sensor |
 | 振动马达 | **未通**：内核编了 `PM8XXX_VIBRATOR`/`PWM_VIBRA`，设备树没有对应节点，驱动没绑定 |
 
 这三样都在设备树 + 内核驱动层，装软件绕不过去；要补得改 DTS 重编内核，属于下一期 kernel 工作。
+
+**电源键 / 熄屏 / 清理 / 省电**（`docs/screen-power.md`）——见第 5 节。
 
 ## 3. 触控：从「模拟鼠标」到 1:1 绝对定位
 
@@ -149,25 +157,36 @@ udevadm info -n /dev/input/event3 | grep ID_INPUT_TOUCHSCREEN   # → 1
 - `/usr/local/bin/thyme-svc`：20 秒一轮巡检 `wifi / sshd / dockerd / 容器 / 桌面 / 屏幕守护`，缺谁拉谁，日志 `/tmp/thyme-svc.log`
 - 开机钩子 `/etc/thyme-boot.sh` 共 8 段：wlan0 → wpa_supplicant（5G 优先，失败退 2.4G）→ 静态 IP/路由/DNS → sshd → 桌面 → chrony（**无 RTC，必须开机校时**）→ thyme-svc → udevd
 
-## 5. 屏幕超时息屏（只关屏，不冻系统）
+## 5. 电源键、熄屏与省电
 
-需求很明确：**息屏但不清理内存、不停 CPU**。所以不能用 `systemctl suspend`，也不能让内核进 `mem`。
+手机上最基础的三件套，这台机器一开始**一件都没有**：按电源键不熄屏（PMIC 的 `pm8941_pwrkey` 事件在 `event0` 上，
+但 X 没绑动作、`xfce4-power-manager` 的 `power-button-action=0` 正好是"什么都不做"）；
+己空闲息屏只关背光不清内存；CPU 永远 8 核在线。现在三样都补上了，细节见 **`docs/screen-power.md`**。
 
-`/usr/local/bin/screen-guard` 只做两条动作：
+**电源键**（`thyme-powerkey`，python3 直读 `input_event`，无第三方依赖）：
 
-```
-空闲 ≥ TIMEOUT  →  背光写 0 + xset dpms force off
-出现输入        →  xset dpms force on + 背光回写原值
-```
+| 动作 | 结果 |
+|---|---|
+| 短按 < 2.0s | 熄屏 / 亮屏（`thyme-screen toggle`） |
+| 长按 ≥ 2.0s | `xfce4-session-logout` 电源菜单（关机/重启/注销/锁定，中文） |
 
-默认 `TIMEOUT=180`，配置在 `/etc/thyme-screen.conf`。实测（临时把超时压到 10 秒）：
+抬起时才判定，长按不会误触发；用 `/dev/uinput` 造虚拟电源键做了端到端自测（`scripts/pk-selftest.py`）。
 
-| 阶段 | 背光 | DPMS | 系统状态 |
-|---|---|---|---|
-| 空闲 12s | 0 | Monitor is **Off** | 内存 1671/11409 MB，uptime 连续 4041s |
-| 一次输入后 | 2047 | Monitor is **On** | 容器 2 个仍在跑 |
+**熄屏**只关背光 + DPMS，内存、容器、CPU 全不动。两种熄屏语义分开：
+电源键熄屏置 `/run/thyme-screen-off` 锁，只有再按电源键才亮（投屏中也照样熄，优先于"投屏常亮"）；
+空闲自动熄屏不置锁，摸一下就亮。
 
-触摸和按键都会重置 X 的空闲计数，所以「点一下屏幕就亮」天然成立，不需要额外唤醒源。
+**熄屏清理**（`thyme-prune`）：清理图形会话里"没有设为常驻"的任务，`thyme-resident add 名字` 即可豁免；
+另外会顺手收掉**上一轮会话没被回收的遗留进程**（判定：启动时间早于当前 `xfwm4`）——真机上曾经堆着
+8 个 `fcitx5`、7 个 `xfce4-notifyd`、3 个 `websockify`，一次清掉 22 个。
+硬保护名单里有 `Xorg` / `desktop-session` / `dbus-*` / `python3` / `thyme-*`（第一次写漏了 `desktop-session`，
+一条 `SIGTERM` 把整个 XFCE 会话带走了，详见文档"三个把会话搞挂过的坑"）。
+
+**省电**（`thyme-powersave`）：读 `/proc/stat` 算忙闲比，忙 <15% 就只留 `cpu0`，15–40% 留 2 核，40–70% 留 4 核；
+连续两次命中且距上次变更 ≥15 秒才动手。熄屏强制 1 核，投屏（`/run/thyme-cast-active`）保底 4 核。
+`thyme-powersave set 1|2|4|8` 手动锁核，`auto` 回自动。
+
+![熄屏与电源键就绪后的桌面](screens/screen-power.png)
 
 ## 6. 目录结构
 
@@ -178,10 +197,12 @@ thyme-desktop-project/
 │   ├── ARCHITECTURE.md        # 启动链、分区、init、gadget
 │   ├── INPUT-AND-TOUCH.md     # 触控排查全过程（含所有失败路径）
 │   ├── POWER-AND-SCREEN.md    # 息屏/背光/DPMS/无 RTC 校时
+│   ├── screen-power.md        # 电源键、熄屏清理（常驻名单）、省电调度
 │   ├── xfce-and-cast.md       # 桌面栈迁移到 XFCE + 投屏协议选型与实现
 │   ├── monitor.md             # 进程管理与 CPU/内存/温度查看
 │   ├── zh-cn.md               # 把整个桌面切成中文（含 dpkg 删 .mo 的坑）
 │   ├── hardware.md            # 相机/传感器/振动的真机探测结论
+│   ├── modem.md               # 移动网络/SIM：固件落位与 SCM -22 卡点
 │   └── GAPS.md                # 与成熟移动 Linux 的差距清单
 ├── xfconf/                    # XFCE 四通道母本：xsettings/xfwm4/thunar/panel/power
 ├── scripts/
@@ -196,8 +217,14 @@ thyme-desktop-project/
 │   ├── kbd-toggle             # xvkbd 开合
 │   ├── wifi                   # wpa_cli 封装（status/list/connect/disconnect/ip）
 │   ├── thyme-svc              # 20s 巡检守护
-│   ├── thyme-boot.sh          # 开机钩子 8 段
-│   ├── screen-guard           # 息屏守护（投屏时常亮）
+│   ├── thyme-boot.sh          # 开机钩子 10 段（联网/sshd/桌面/校时/省电/电源键）
+│   ├── screen-guard           # 空闲息屏守护（投屏常亮、电源键熄屏优先）
+│   ├── thyme-screen           # 熄屏/亮屏唯一入口（背光 + DPMS + 触发清理）
+│   ├── thyme-prune            # 熄屏清理：非常驻图形任务 + 死会话遗留
+│   ├── thyme-resident         # 常驻名单管理（add/del/list/dry）
+│   ├── thyme-powerkey         # 电源键守护（短按切屏 / 长按电源菜单）
+│   ├── thyme-powersave        # 省电：低负载降到 1 核，投屏保底 4 核
+│   ├── pk-selftest.py         # 用 uinput 虚拟电源键做端到端自测
 │   ├── xorg.conf              # 只有 Device/Monitor/Screen，输入交给 udev
 │   ├── tint2rc                # 旧版 tint2 面板配置（保留备查）
 │   ├── harness/               # Windows 侧驱动脚本：ssh 远程执行、串口抓取、镜像验证矩阵
@@ -276,4 +303,45 @@ desktop start && thyme-cast start
 
 ## 11. 许可
 
-MIT。作者 init 与 `thyme-menu.img` 沿用原项目（`thyme-mainline`）的分发方式，本仓库只包含我们自己写的部署脚本与文档。
+MIT。作者 init 与 `thyme-menu.img` 沿用原项目 [yuweiyuan8/linux-xiaomi-thyme-mainline](https://github.com/yuweiyuan8/linux-xiaomi-thyme-mainline) 的分发方式，本仓库只包含我们自己写的部署脚本与文档。
+
+## 12. 致谢与第三方组件
+
+### 上一个项目：这台机器能开机的全部原因
+
+**[yuweiyuan8/linux-xiaomi-thyme-mainline](https://github.com/yuweiyuan8/linux-xiaomi-thyme-mainline)**
+— 小米 10S（thyme / SM8250）主线内核移植。我们用的是它产出的 `thyme-menu.img`（v1 boot header、`page_size=2048`、
+`Image.gz` 尾部追加 DTB、内嵌 initramfs）和 initramfs 里的 init（扫块设备找 ext4 → `switch_root`，
+以及 configfs 自建 CDC-ACM gadget 那条 `THYMEDBG01` 串口）。没有它，前面四道墙（ABL 签名、boot header 版本、page size、rootfs 分区）
+一道都过不去 —— 我们只是把它接上了一个 Ubuntu 桌面。
+
+上游内核树是 **[sunflower2333/linux](https://github.com/sunflower2333/linux)**（v7.2-rc5 基线）；
+SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://gitlab.com/sm8250-mainline/linux)** 提供了面板/触控/regulator 的写法参考。
+
+### 中途用到的第三方模块
+
+| 组件 | 用来干什么 | 项目链接 |
+|---|---|---|
+| **XFCE 4.18**（xfwm4 / xfce4-panel / thunar / xfce4-settings / xfce4-session / xfce4-power-manager / xfce4-notifyd / xfce4-terminal / exo / garcon / tumbler） | 桌面本体：窗口管理、底部面板、设置中心、文件管理器 | https://xfce.org · https://gitlab.xfce.org/xfce |
+| **xfce4-taskmanager** | 面板「进程」按钮 = 进程树/结束进程 | https://gitlab.xfce.org/apps/xfce4-taskmanager |
+| **xfce4-systemload-plugin** | 面板右侧 CPU/内存双条 | https://gitlab.xfce.org/panel-plugins/xfce4-systemload-plugin |
+| **fcitx5 + fcitx5-chinese-addons（pinyin）** | 中文输入、中英切换（`fcitx5-remote -t`） | https://github.com/fcitx/fcitx5 · https://github.com/fcitx/fcitx5-chinese-addons |
+| **xvkbd** | 贴底虚拟键盘（1080×400，34px 字） | https://sourceforge.net/projects/xvkbd/ |
+| **xdotool** | 把窗口撑到手指尺寸、模拟点击做自动化验证 | https://github.com/jordansissel/xdotool |
+| **feh** | 铺 1080×2340 竖版壁纸 | https://github.com/derf/feh |
+| **NetSurf** | 「网」按钮里的轻量浏览器（`netsurf-gtk`） | https://www.netsurf-browser.org/ |
+| **x11vnc** | 投屏服务端：抓真实 `:0` 屏 | https://github.com/LibVNC/x11vnc |
+| **noVNC** | 投屏前端（浏览器里看手机） | https://github.com/novnc/noVNC |
+| **websockify** | RFB ↔ WebSocket 桥接 | https://github.com/novnc/websockify |
+| **Android-Image-Kitchen**（osm0sis） | 早期解包官方 `boot.img` / `vendor_boot.img`、看 header 字段 | https://github.com/osm0sis/Android-Image-Kitchen |
+| **pil-squasher**（linux-msm） | 把 Android 里 split 格式（`*.mdt + *.b00…`）固件压成单文件 `*.mbn`，供主线 remoteproc 加载 | https://github.com/linux-msm/pil-squasher |
+| **ModemManager / libqmi** | 基带就绪后的 QMI 用户态（当前还在等固件通过） | https://gitlab.freedesktop.org/mobile-broadband/ModemManager · https://gitlab.freedesktop.org/mobile-broadband/libqmi |
+| **Docker / LXC 镜像**（linuxcontainers, Debian bookworm arm64） | 手机上跑的常驻容器 | https://images.linuxcontainers.org/ |
+
+### 只作为资料查阅（未直接依赖代码）
+
+- postmarketOS wiki — [Xiaomi 11T Pro (xiaomi-thyme)](https://wiki.postmarketos.org/wiki/Xiaomi_11T_Pro_(xiaomi-thyme))：同代号机型的现状与踩坑
+- [Linaro：让主线内核跑在 Qualcomm 设备上](https://www.linaro.org/blog/let-s-boot-the-mainline-linux-kernel-on-qualcomm-devices/)：ABL/boot header 的背景
+- [Andersson 关于 Android 镜像处理的笔记](https://sx.ix5.org/info/handling-android-images/)：`mbn`/`mdt` 格式
+
+> 如果有遗漏的引用或写错了归属，直接开 issue，我改。

@@ -1,0 +1,88 @@
+#!/bin/sh
+# thyme-prune —— 熄屏时清理"没有设为常驻"的图形任务
+#
+# 规则：
+#   1. 只处理图形会话里的进程（环境里有 DISPLAY=:0 的），systemd/sshd/内核线程一律不碰；
+#   2. 内置保护：窗口管理器、面板、设置守护、通知、电源管理、输入法、虚拟键盘、本项目的 thyme-* 脚本、
+#      投屏服务（x11vnc/websockify）、以及调用链上的所有祖先进程；
+#   3. 用户常驻名单：/etc/thyme-resident.conf，一行一个进程名（支持 shell 通配），
+#      用 `thyme-resident add 名字` 添加 —— 名单里的不被清理；
+#   4. 先 SIGTERM，3 秒后仍活着再 SIGKILL。
+#   thyme-prune --dry   只打印会被清理的，不动手
+CONF=/etc/thyme-resident.conf
+DRY=0
+[ "$1" = "--dry" ] && DRY=1
+
+BUILTIN='Xorg Xwayland xinit dbus-* xfwm4 xfce4-panel wrapper-2.0 panel-* xfconfd xfsettingsd xfce4-settings* xfce4-notifyd xfce4-power-manager xfce4-session desktop-session screen-guard fcitx5* xvkbd feh thyme-* x11vnc websockify sshd python3 sh dash bash sleep grep tr awk sed sort head tail cut wc cat tee printf echo date pgrep pkill ps kill uniq dirname basename mktemp zenity yad'
+
+# 调用链祖先（自身、父、祖父……）永不清理
+ANCESTORS=" "
+p=$$
+while [ "$p" != "0" ] && [ -n "$p" ]; do
+	ANCESTORS="$ANCESTORS$p "
+	p=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)
+done
+
+# 用户常驻名单
+USERKEEP=" "
+if [ -r "$CONF" ]; then
+	USERKEEP=$(grep -v '^[[:space:]]*#' "$CONF" | grep -v '^[[:space:]]*$' | tr '\n' ' ')
+fi
+
+is_builtin() {
+	for p in $BUILTIN; do case "$1" in $p) return 0 ;; esac; done
+	return 1
+}
+
+# 无论如何都不能碰的（清残留时也保护）
+NEVER='Xorg Xwayland xinit init systemd* dbus-daemon dbus-launch dbus-run-session sshd* thyme-* screen-guard desktop-session desktop xfwm4 xfce4-panel xfsettingsd xfconfd panel-* wrapper-2.0 sh dash bash python3'
+is_never() {
+	for p in $NEVER; do case "$1" in $p) return 0 ;; esac; done
+	return 1
+}
+
+# 当前会话的窗口管理器启动时刻：启动时间早于它的图形进程 = 上一轮会话的遗留
+XFWM=$(pgrep -x xfwm4 | head -1)
+XFWM_BOOT=""
+[ -n "$XFWM" ] && XFWM_BOOT=$(awk '{print $22}' "/proc/$XFWM/stat" 2>/dev/null)
+
+killed=0; listed=0
+for d in /proc/[0-9]*; do
+	pid=${d#/proc/}
+	case "$ANCESTORS" in *" $pid "*) continue ;; esac
+	# 必须是图形会话进程（环境里有 DISPLAY=:0）
+	[ -r "$d/environ" ] || continue
+	cat "$d/environ" 2>/dev/null | tr '\0' '\n' | grep -qx 'DISPLAY=:0' || continue
+	cmd=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+	[ -z "$cmd" ] && continue
+	base=${cmd%% *}; base=${base##*/}
+
+	# 死会话遗留：启动时间早于当前窗口管理器 —— 上一轮会话没被回收的进程
+	stale=0
+	if [ -n "$XFWM_BOOT" ]; then
+		sb=$(awk '{print $22}' "$d/stat" 2>/dev/null)
+		[ -n "$sb" ] && [ "$sb" -lt "$XFWM_BOOT" ] && stale=1
+	fi
+	if [ "$stale" = "1" ]; then
+		if is_never "$base"; then continue; fi
+	else
+		if is_builtin "$base"; then continue; fi
+		case " $USERKEEP " in *" $base "*) continue ;; esac
+	fi
+
+	listed=$((listed+1))
+	if [ "$DRY" = "1" ]; then
+		echo "[dry] $pid $cmd"
+	else
+		kill -TERM "$pid" 2>/dev/null && killed=$((killed+1))
+		PIDS="$PIDS $pid"
+	fi
+done
+
+if [ "$DRY" = "0" ] && [ -n "$PIDS" ]; then
+	sleep 3
+	for pid in $PIDS; do
+		[ -d "/proc/$pid" ] && kill -KILL "$pid" 2>/dev/null
+	done
+fi
+[ "$DRY" = "1" ] || echo "prune: 清理 $killed 个任务（常驻名单: ${USERKEEP:-空}）"

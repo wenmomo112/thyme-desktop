@@ -60,3 +60,23 @@ if [ -x /usr/lib/systemd/systemd-udevd ]; then
   sleep 2
   udevadm trigger --action=add --subsystem-match=input >/dev/null 2>&1
 fi
+
+# 9) 省电守护：CPU 低负载时把在线核数降到 1（投屏时保底 4 核）
+if [ -x /usr/local/bin/thyme-powersave ]; then
+  pgrep -f "thyme-powersave run" >/dev/null 2>&1 || \
+    setsid /usr/local/bin/thyme-powersave run >>/var/log/thyme-powersave.log 2>&1 </dev/null &
+fi
+
+# 10) 电源键（短按熄屏/亮屏，长按电源菜单）+ 空闲自动熄屏守护
+if [ -x /usr/local/bin/thyme-powerkey ]; then
+  /usr/local/bin/thyme-powerkey start >/dev/null 2>&1
+fi
+if [ -x /usr/local/bin/screen-guard ]; then
+  i=0
+  while [ $i -lt 30 ]; do
+    DISPLAY=:0 xprintidle >/dev/null 2>&1 && break
+    i=$((i+1)); sleep 1
+  done
+  pgrep -f "[s]creen-guard" >/dev/null 2>&1 || \
+    DISPLAY=:0 setsid /usr/local/bin/screen-guard >>/var/log/thyme-screen.log 2>&1 </dev/null &
+fi

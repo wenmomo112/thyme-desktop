@@ -1,0 +1,52 @@
+#!/bin/sh
+# thyme-screen —— 手机式熄屏/亮屏（背光 + DPMS + 熄屏清理）
+#   thyme-screen off     熄屏：背光 0、DPMS off、清理非常驻任务（要手动熄灭时用这个）
+#   thyme-screen off --auto  空闲自动熄屏用：不置手动锁，触摸可唤醒
+#   thyme-screen on      亮屏：恢复用户亮度、DPMS on
+#   thyme-screen toggle  切换
+#   thyme-screen status  off|on
+# 自动息屏由 screen-guard 调用；手动置的 /run/thyme-screen-off 会被 screen-guard 尊重（不会自动亮屏）
+BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
+MAXBR=2047
+[ -n "$BL" ] && [ -r "$BL/max_brightness" ] && MAXBR=$(cat "$BL/max_brightness")
+FLAG=/run/thyme-screen-off
+LOG=/var/log/thyme-screen.log
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+cur() { cat "$BL/brightness" 2>/dev/null || echo 0; }
+
+do_off() {
+	[ -n "$BL" ] && echo 0 > "$BL/brightness" 2>/dev/null
+	DISPLAY=:0 xset dpms force off >/dev/null 2>&1
+	[ "$2" = "--auto" ] || : > "$FLAG"
+	log "off${2:+ ($2)}（背光 $(cur)）"
+	if [ -x /usr/local/bin/thyme-prune ]; then
+		if [ -f /run/thyme-cast-active ]; then
+			log "投屏中，跳过清理"
+		else
+			/usr/local/bin/thyme-prune >> "$LOG" 2>&1
+		fi
+	fi
+}
+
+do_on() {
+	V=$(cat /run/thyme-brightness 2>/dev/null)
+	[ -z "$V" ] && V=$MAXBR
+	DISPLAY=:0 xset dpms force on >/dev/null 2>&1
+	[ -n "$BL" ] && echo "$V" > "$BL/brightness" 2>/dev/null
+	DISPLAY=:0 xset s reset >/dev/null 2>&1
+	rm -f "$FLAG"
+	log "on（背光 $V）"
+}
+
+case "$1" in
+off)	do_off "$1" "$2" ;;
+on)	do_on ;;
+toggle)
+	if [ -f "$FLAG" ] || [ "$(cur)" = "0" ]; then do_on; else do_off; fi ;;
+status)
+	if [ -f "$FLAG" ] || [ "$(cur)" = "0" ]; then echo off; else echo on; fi ;;
+*)
+	echo "用法: thyme-screen off|on|toggle|status" ;;
+esac
