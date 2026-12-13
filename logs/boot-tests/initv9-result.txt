@@ -1,0 +1,41 @@
+initv9 (g_serial + configfs fallback, new peripheral dtb) result - 2026-12-13 03:22 CST
+
+Artifacts (all verified before flash)
+  build\Image-initv9      47,218,696 B  sha256 6dafd72910f71a15d960114ec1f054ebbd353c652174a8d1a6f00241ba046d70 OK
+  head8 1f 20 03 d5 27 90 6b 14  raw stext, not PE/COFF; arm64 hdr: text_off 0,
+        image_size 0x2f80000, flags 0xa, magic ARMd (identical layout to v8)
+  build\thyme-initv9.dtb  122,435 B  sha256 f595793b21c5f919f430efa5a4d8612794137819c42bf3c9b3a769274de75897 OK
+        FDT magic d00dfeed; strings: xiaomi,thyme yes, qcom,sm8250 yes, peripheral yes, otg/host no
+  build\boot-initv9.img        201,326,592 B  kernel 47,218,696 ramdisk 0
+  build\vendor_boot-initv9.img 100,663,296 B  v3, ramdisk 2191, dtb segment 122,435 B
+
+preflight (build\initv9-preflight.log)
+  461c1f3f fastboot, product thyme, current-slot a, slot-unbootable:a no,
+  retry 6, unlocked yes, secure yes.
+
+flash (build\test-initv9.log)
+  dtbo_a <- dtbo-empty.img              OKAY
+  vendor_boot_a <- vendor_boot-initv9.img (98304 KB) OKAY
+  (Fetching super ... unknown command = benign, ignored)
+
+fastboot boot build\boot-initv9.img
+  Sending 'boot.img' (196608 KB) OKAY [4.607s]
+  Booting  FAILED (remote: 'Failed to load/authenticate boot image: Load Error')
+  fastboot: error: Command failed
+
+USB diff (build\usb-initv9.log)
+  03:18:38.208  - GONE VID_18D1&PID_D00D\461C1F3F
+  03:20:02.120  + NEW  VID_18D1&PID_4EE7\461C1F3F   (~84s after GONE)
+  no + NEW VID_1D6B&PID_0104 (ACM); no EDL 05C6:9008.
+  4EE7 later vanished; live recheck: fastboot empty, adb empty, PnP empty.
+
+VERDICT: v9 did NOT reach init. ABL returned Load Error at the load/authenticate
+stage, even though the kernel Image is a valid raw arm64 Image (same header as v8).
+
+Open difference v8 vs v9:
+  - v8 booted OKAY with vendor_boot-diag.img (131 KB minimal vendor_boot, dtb 119,984 B).
+  - v9 Load Error with vendor_boot-initv9.img (96 MB stock-base repatched, dtb 122,435 B).
+  Both boot images built identically. ABL slot state was unbootable:a=no at preflight.
+  Load Error also recurred on TWRP retries after one OKAY boot, so an ABL slot/auth
+  transient cannot be ruled out; vendor_boot-initv9 structure (v3, ramdisk 2191, dtb 122,435)
+  parses correctly offline.

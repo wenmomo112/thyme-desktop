@@ -1,0 +1,12 @@
+=== adb stock probe 01:55:01 ===
+List of devices attached
+461c1f3f               device product:thyme model:M2102J2SC device:thyme transport_id:4
+192.168.1.9:5555       device product:thyme model:M2102J2SC device:thyme transport_id:5
+
+adb.exe: more than one device/emulator
+--- targeted USB 461c1f3f ---
+Linux version 4.19.157-perf-g92c089fc2d37 (builder@pangu-build-component-vendor-100838-jnxbv-h1lzl-n2n0b) (clang version 10.0.7 for Android NDK, GNU ld (binutils-2.27-bd24d23f) 2.27.0.20170315) #1 SMP PREEMPT Wed Jun 5 14:47:35 UTC 2024
+a600000.dwc3
+dmesg: klogctl Permission denied (shell restricted on stock)
+--- WiFi transport 192.168.1.9:5555 ---
+Linux localhost 4.19.157-perf-g92c089fc2d37 #1 SMP PREEMPT Wed Jun 5 14:47:35 UTC 2024 aarch64 Toybox

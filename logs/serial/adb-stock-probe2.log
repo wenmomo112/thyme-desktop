@@ -1,0 +1,12 @@
+=== adb stock probe2 2026-12-13 02:33:28.973 ===
+devices: List of devices attached | 461c1f3f	device | 192.168.1.9:5555	device | 
+$ adb -s 461c1f3f shell getprop ro.boot.slot_suffix
+_a
+$ adb -s 461c1f3f shell getprop ro.product.model
+M2102J2SC
+$ adb -s 461c1f3f shell cat /proc/version
+Linux version 4.19.157-perf-g92c089fc2d37 (builder@pangu-build-component-vendor-100838-jnxbv-h1lzl-n2n0b) (clang version 10.0.7 for Android NDK, GNU ld (binutils-2.27-bd24d23f) 2.27.0.20170315) #1 SMP PREEMPT Wed Jun 5 14:47:35 UTC 2024
+$ adb -s 461c1f3f shell ls /sys/class/udc
+a600000.dwc3
+$ adb -s 461c1f3f shell getprop ro.build.version.release
+13

@@ -1,0 +1,50 @@
+initv8 (configfs ACM, raw Image) result - 2026-12-13 03:06 CST
+
+Image: build\Image-initv8
+  size 47,218,696 B (expected 47,218,696) OK
+  sha256 7b849ef105282757e5044b07d3ef1fdc32cf692c23f2da906f5e68022d82a396 OK
+  head8 1f 20 03 d5 27 90 6b 14  (raw arm64 stext, NOT PE/COFF)
+boot: build\boot-initv8.img 201,326,592 B, kernel=47,218,696 ramdisk=0
+cmdline: console=ttyMSM0,115200n8 console=ttyGS0,115200 earlycon=qcom_geni,0xa90000 panic=10 loglevel=8
+
+preflight (build\initv8-preflight.log)
+  serial 461c1f3f fastboot, product thyme, current-slot a,
+  slot-successful:a yes / b no, unlocked yes, secure yes, slot-unbootable:a no.
+
+flash (build\test-initv8.log)
+  dtbo_a <- dtbo-empty.img            OKAY
+  vendor_boot_a <- vendor_boot-diag.img OKAY
+  (Fetching super ... unknown command = benign, ignored)
+
+fastboot boot build\boot-initv8.img
+  Sending 'boot.img' (196608 KB) OKAY [8.733s]
+  Booting OKAY [0.260s]
+  Finished. Total time: 9.657s
+  *** NO "Failed to load/authenticate boot image: Load Error" this time.
+      ABL accepted the raw image and handed control to the kernel. ***
+
+USB diff (build\usb-initv8.log)
+  03:00:20.137  - GONE USB\VID_18D1&PID_D00D\461C1F3F   (~32s after boot)
+  no + NEW VID_1D6B&PID_0104 (ACM)
+  no + NEW VID_18D1&PID_4EE7 / D00D adb gadget
+  no VID_05C6 9008 EDL
+  live at 03:06: fastboot D00D back, adb empty, no new COM port.
+
+VERDICT: only GONE, no gadget enumerated. ABL loaded the kernel, but the mainline
+kernel did not bring up USB gadget / shell. Per runbook class: attempt pstore read
+from ramoops 0xb0000000 via TWRP before moving to v9.
+
+Progress vs v6/v7: packaging defect (PE/COFF) is fixed - raw image accepted by ABL.
+Remaining failure is kernel bring-up / early boot, not image format.
+
+=== pstore capture attempt (NOT captured) ===
+- Restored stock dtbo_a (32768 KB OKAY) and vendor_boot_a (98304 KB OKAY); boot_a untouched.
+- First `fastboot boot twrp-thyme.img`: Load Error while slot-unbootable:a=yes (runbook 5.2
+  ABL slot-dead masquerade). `fastboot --set-active=a` cleared it (unbootable no, retry 7).
+- Second TWRP boot: Booting OKAY, adb showed `461c1f3f recovery` ~25s, then device fell
+  through to stock Android (4EE7, kernel 4.19.157-perf, ro.build.type=user); pstore stays
+  Permission denied for shell uid 2000.
+- Third/fourth TWRP boot: Load Error again despite unbootable:a=no, retry-count reset to 7;
+  TWRP adb never came up. Stopped retrying per no-blind-retry rule.
+- Result: v8 kernel log in ramoops 0xb0000000 could NOT be read back this round.
+  Android-side: /proc/last_kmsg missing, /sys/class/ramoops missing, /sys/fs/pstore denied.

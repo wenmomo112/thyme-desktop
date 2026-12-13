@@ -1,0 +1,62 @@
+com4 / gadget forensic findings  2026-12-13 01:55 (CST)
+=======================================================
+No partition flashed. All actions read-only observation + serial probe.
+
+A. IDENTITY OF 1D6B:0121 (COM4)
+- Instances present:
+  USB\VID_1D6B&PID_0121\20080411                       (usbccgp composite)
+  USB\VID_1D6B&PID_0121&MI_00\7&20B8C240&0&0000        (usbser, COM4)
+- DEVPKEY_Device_BusReportedDeviceDesc:
+    composite iProduct = "Android"
+    MI_00    iProduct = "CDC Serial"
+- iSerialNumber (instance suffix): 20080411
+- No "461c1f3f", no "thyme-mainline", no "Xiaomi" string in descriptors.
+- Parent: USB\VID_1A40&PID_0101\5&2431f821&0&12  (external hub, Port_#0001.Hub_#0004)
+- Phone's own interface parent: USB\ROOT_HUB30\4&2b6cd799&0&0 (root hub)
+  => 0121 sits on a DIFFERENT bus branch from the phone. It is NOT the
+     phone's gadget; it is an unrelated external-hub Linux-style serial gadget.
+
+B. ACTIVE PROBE OF COM4 115200  (build\com4-probe.log)
+- Open OK. Enter x3 (1s apart), listen 15s: 0 bytes.
+- `cat /proc/version`      : 0 bytes
+- `ls /sys/class/udc`     : 0 bytes
+- `dmesg | tail -30`      : 0 bytes
+- No THYME_INIT_REACHED, no "Linux version", no shell prompt (/ # or / $).
+- Verdict for this port: alive as a USB device but NO interactive channel.
+  No echo at all => no userspace shell reading/writing ttyGS0 on this side.
+
+C. 60s PRESENCE WATCH  (build\com4-watch.log)
+- 48 one-second samples; both 0121 instances present in every sample.
+- Zero + NEW / - GONE transitions. No drop, no re-enumeration. Stable.
+
+D. PHONE ACTUAL STATE (adb, read-only)
+- USB: 461c1f3f  product:thyme  model:M2102J2SC  device:thyme
+  VID_18D1&PID_4EE7, Class AndroidUsbDeviceClass, Status OK, no problem code.
+- WiFi adb also attached: 192.168.1.9:5555 (same unit, same kernel).
+- /proc/version:
+  Linux version 4.19.157-perf-g92c089fc2d37 (builder@pangu-...)
+  clang 10.0.7 Android NDK, #1 SMP PREEMPT Wed Jun 5 14:47:35 UTC 2024
+  => STOCK vendor kernel, NOT the mainline 6.11.0 initv6 Image.
+- id: uid=2000(shell), SELinux u:r:shell:s0.
+- /sys/class/udc: a600000.dwc3
+- dmesg: klogctl Permission denied (shell restricted on stock; not readable).
+- /proc/cmdline: Permission denied.
+- fastboot devices: empty. Phone is booted into stock Android, not fastboot.
+
+E. PID DIFFERENCE NOTE (next-step decision input)
+- Expected mainline configfs ACM per prior round: VID_1D6B&PID_0104
+  (Linux Foundation CDC-ACM / multifunction composite default).
+- Observed unrelated gadget: VID_1D6B&PID_0121, single MI_00 CDC Serial only,
+  no RNDIS/ADB interface. Since 0121 is on the external hub and is not the
+  phone, its PID says nothing about our mainline gadget config.
+- Phone stock gadget enumerates as 18D1:4EE7 (adb composite), not 1D6B.
+- No evidence yet for the mainline DWC3 device-mode / idProduct behavior:
+  that can only be observed once initv6 is booted under fastboot.
+
+F. BLOCKED / NEXT
+- Did NOT reboot the phone to bootloader; did not flash anything.
+- initv6 experiment still requires fastboot entry. Per instruction, wait for
+  manual physical recovery: hold power 12-15s to force off, then vol-down +
+  power into fastboot, confirm `fastboot devices` lists 461c1f3f.
+- After confirmation, rerun:
+  tools\run_test_boot.ps1 -BootImg build\boot-initv6.img -Tag initv6

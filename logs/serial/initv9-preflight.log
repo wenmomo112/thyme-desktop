@@ -1,0 +1,18 @@
+=== initv9 preflight 2026-12-13 03:17:57.467 ===
+461c1f3f	 fastboot
+current-slot -> current-slot: a Finished. Total time: 0.002s
+product -> product: thyme Finished. Total time: 0.003s
+slot-successful:a -> slot-successful:a: no Finished. Total time: 0.003s
+slot-unbootable:a -> slot-unbootable:a: no Finished. Total time: 0.003s
+unlocked -> unlocked: yes Finished. Total time: 0.001s
+secure -> secure: yes Finished. Total time: 0.002s
+
+Name                      Length
+----                      ------
+boot-initv9.img        201326592
+Image-initv9            47218696
+initv9-preflight.log         442
+thyme-initv9.dtb          122435
+vendor_boot-initv9.img 100663296
+
+

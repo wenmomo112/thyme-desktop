@@ -1,0 +1,19 @@
+preflight phase1  2026-12-13 01:36:55
+env: client:582478:3172564064565242 (local Windows, PowerShell)
+fastboot: 461c1f3f	 fastboot
+
+required images:
+  images\vendor_boot.img          100663296 bytes
+  images\dtbo.img                     33554432 bytes
+  images\boot.img                    134217728 bytes
+  build\vendor_boot-diag.img           131072 bytes (v3, dtb 119984 bytes, ramoops 0xb0000000 per prior round)
+  build\dtbo-empty.img                    4096 bytes (magic d7b7ab1e, entry_count 0)
+  tools-img\twrp-thyme.img            97251328 bytes
+
+tools:
+  tools\run_test_boot.ps1            created, parse OK, ASCII-only (0 non-ASCII bytes)
+  tools\serial_capture.py            created, py_compile OK, pyserial 3.5
+
+pyserial: installed 3.5 via python -m pip install pyserial; import serial OK
+
+status: WAITING for Image https link. No Image fetched, no boot_a/super/modem touched.

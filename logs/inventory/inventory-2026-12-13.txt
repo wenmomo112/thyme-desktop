@@ -1,0 +1,326 @@
+
+===== BASICS =====
+Linux (none) 7.2.0-rc5-sm8250-modem #11 SMP PREEMPT Sun Oct 18 01:07:53 CST 2026 aarch64 aarch64 aarch64 GNU/Linux
+utc=2026-12-13T16:58:02Z  epoch=1797181082
+ 16:58:02 up 58 min,  0 user,  load average: 0.03, 0.08, 0.08
+root=/dev/sda38 rw rootwait console=tty0 loglevel=8 clk_ignore_unused pd_ignore_unused fbcon=font:TER16x32 log_buf_len=4M ignore_loglevel root=/dev/sda38 androidboot.verifiedbootstate=orange androidboot.keymaster=1  androidboot.bootdevice=1d84000.ufshc androidboot.fstab_suffix=default androidboot.boot_devices=soc/1d84000.ufshc androidboot.serialno=461c1f3f androidboot.secureboot=1 androidboot.hwversion=A.9.0 androidboot.cpuid=0x91a65943 androidboot.hwc=CN androidboot.hwlevel=MP androidboot.baseband=mdm msm_drm.dsi_display0=qcom,mdss_dsi_j2s_mp_42_02_0b_dsc_cmd: androidboot.oled_panel_id=0B androidboot.oled_pmic_id=0A androidboot.oled_wp=01f4020909030105 androidboot.dtb_idx=-1347440721 androidboot.force_normal_boot=1 androidboot.ramdump=disable block2mtd.block2mtd=/dev/block/sda15,2097152 mtdoops.mtddev=0 mtdoops.record_size=2097152 mtdoops.dump_oops=0 printk.always_kmsg_dump=1 androidboot.profile_vendor_id=0B androidboot.dp=0x0 androidboot.cert=M2102J2SC
+hostname=(none)
+
+===== CPU / MEM =====
+8
+0-7
+0-7
+               total        used        free      shared  buff/cache   available
+Mem:           11409         387       10608          32         629       11022
+Swap:              0           0           0
+
+
+===== BLOCK / FS =====
+major minor  #blocks  name
+
+   1        0       8192 ram0
+   1        1       8192 ram1
+   1        2       8192 ram2
+   1        3       8192 ram3
+   1        4       8192 ram4
+   1        5       8192 ram5
+   1        6       8192 ram6
+   1        7       8192 ram7
+   1        8       8192 ram8
+   1        9       8192 ram9
+   1       10       8192 ram10
+   1       11       8192 ram11
+   1       12       8192 ram12
+   1       13       8192 ram13
+   1       14       8192 ram14
+   1       15       8192 ram15
+   8        0  247521280 sda
+   8        1          8 sda1
+proc on /proc type proc (rw,relatime)
+sysfs on /sys type sysfs (rw,relatime)
+devtmpfs on /dev type devtmpfs (rw,relatime,size=5762804k,nr_inodes=1440701,mode=755)
+devpts on /dev/pts type devpts (rw,relatime,mode=600,ptmxmode=000)
+tmpfs on /run type tmpfs (rw,relatime)
+debugfs on /sys/kernel/debug type debugfs (rw,relatime)
+configfs on /sys/kernel/config type configfs (rw,relatime)
+none on /sys/fs/pstore type pstore (rw,relatime)
+/dev/sda35 on / type ext4 (rw,noatime,mb_optimize_scan=0)
+proc on /proc type proc (rw,relatime)
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs           5.6G  6.6M  5.6G   1% /run
+/dev/sda35      222G  545M  222G   1% /
+
+===== USB GADGET =====
+a600000.usb
+configured
+crw------- 1 root root 506, 0 Dec 13 16:57 /dev/ttyGS0
+
+===== NET / WIFI =====
+lo               DOWN           
+dummy0           DOWN           
+sit0@NONE        DOWN           
+wlan0            UP             192.168.1.91/24 240e:338:5e1a:3970:8eaa:ceff:fe88:efdc/64 fe80::8eaa:ceff:fe88:efdc/64 
+Connected to 60:01:b1:a5:47:fc (on wlan0)
+	SSID: wen-5G
+	freq: 5180.0
+	RX: 77730172 bytes (60965 packets)
+	TX: 2276568 bytes (19536 packets)
+	signal: -54 dBm
+	rx bitrate: 1020.6 MBit/s 80MHz HE-MCS 10 HE-NSS 2 HE-GI 1 HE-DCM 0
+	tx bitrate: 720.6 MBit/s 80MHz HE-MCS 7 HE-NSS 2 HE-GI 0 HE-DCM 0
+8c:aa:ce:88:ef:dc
+
+===== POWER SUPPLY / CHARGE =====
+pm8150b-battery
+tcpm-source-psy-c440000.spmi:pmic@2:typec@1500
+-- /sys/class/power_supply/pm8150b-battery
+   type=Battery
+   capacity=99
+   voltage_now=4387110
+   status=Charging
+-- /sys/class/power_supply/tcpm-source-psy-c440000.spmi:pmic@2:typec@1500
+   type=USB
+   voltage_now=5000000
+   current_now=0
+
+===== THERMAL / HWMON =====
+thermal_zone0 type=aoss0-thermal temp=23200
+thermal_zone1 type=cpu0-thermal temp=24800
+thermal_zone10 type=cpu7-top-thermal temp=24800
+thermal_zone11 type=cpu4-bottom-thermal temp=24800
+thermal_zone12 type=cpu5-bottom-thermal temp=24400
+thermal_zone13 type=cpu6-bottom-thermal temp=24000
+thermal_zone14 type=cpu7-bottom-thermal temp=24400
+thermal_zone15 type=gpu-top-thermal temp=22400
+thermal_zone16 type=aoss1-thermal temp=22400
+thermal_zone17 type=wlan-thermal temp=21700
+thermal_zone18 type=video-thermal temp=22800
+thermal_zone19 type=mem-thermal temp=23600
+thermal_zone2 type=cpu1-thermal temp=24800
+thermal_zone20 type=q6-hvx-thermal temp=23600
+thermal_zone21 type=compute-thermal temp=22800
+thermal_zone22 type=npu-thermal temp=22400
+thermal_zone23 type=gpu-bottom-thermal temp=23200
+thermal_zone24 type=xo-thermal temp=
+thermal_zone25 type=skin-thermal temp=
+thermal_zone26 type=mmw-pa1-thermal temp=
+thermal_zone27 type=conn-thermal temp=
+thermal_zone28 type=camera-thermal temp=
+thermal_zone29 type=skin-msm-thermal temp=
+thermal_zone3 type=cpu2-thermal temp=24000
+thermal_zone30 type=mmw-pa2-thermal temp=
+thermal_zone31 type=pm8150-thermal temp=29282
+thermal_zone32 type=pm8150b-thermal temp=23703
+thermal_zone33 type=pm8150l-thermal temp=25163
+thermal_zone4 type=cpu3-thermal temp=24800
+thermal_zone5 type=cluster0-thermal temp=25600
+thermal_zone6 type=cluster1-thermal temp=25900
+thermal_zone7 type=cpu4-top-thermal temp=24800
+thermal_zone8 type=cpu5-top-thermal temp=25200
+thermal_zone9 type=cpu6-top-thermal temp=23600
+hwmon0
+hwmon1
+hwmon10
+hwmon11
+hwmon12
+hwmon13
+hwmon14
+hwmon15
+hwmon16
+hwmon17
+hwmon18
+hwmon19
+hwmon2
+hwmon20
+hwmon21
+hwmon22
+hwmon23
+hwmon24
+hwmon25
+hwmon26
+hwmon27
+hwmon28
+hwmon29
+hwmon3
+hwmon30
+hwmon31
+hwmon32
+hwmon33
+hwmon34
+hwmon35
+hwmon36
+hwmon4
+hwmon5
+hwmon6
+hwmon7
+hwmon8
+hwmon9
+hwmon hwmon0 name=aoss0_thermal_0
+hwmon hwmon1 name=cpu0_thermal_1
+hwmon hwmon10 name=cpu7_top_thermal_10
+hwmon hwmon11 name=cpu4_bottom_thermal_11
+hwmon hwmon12 name=cpu5_bottom_thermal_12
+hwmon hwmon13 name=cpu6_bottom_thermal_13
+hwmon hwmon14 name=cpu7_bottom_thermal_14
+hwmon hwmon15 name=gpu_top_thermal_15
+hwmon hwmon16 name=aoss1_thermal_16
+hwmon hwmon17 name=wlan_thermal_17
+hwmon hwmon18 name=video_thermal_18
+hwmon hwmon19 name=mem_thermal_19
+hwmon hwmon2 name=cpu1_thermal_2
+hwmon hwmon20 name=q6_hvx_thermal_20
+hwmon hwmon21 name=compute_thermal_21
+hwmon hwmon22 name=npu_thermal_22
+hwmon hwmon23 name=gpu_bottom_thermal_23
+hwmon hwmon24 name=pm8150b_battery
+hwmon hwmon25 name=xo_thermal_24
+hwmon hwmon26 name=skin_thermal_25
+hwmon hwmon27 name=mmw_pa1_thermal_26
+hwmon hwmon28 name=conn_thermal_27
+hwmon hwmon29 name=camera_thermal_28
+hwmon hwmon3 name=cpu2_thermal_3
+hwmon hwmon30 name=skin_msm_thermal_29
+hwmon hwmon31 name=mmw_pa2_thermal_30
+hwmon hwmon32 name=pm8150_thermal_31
+hwmon hwmon33 name=pm8150b_thermal_32
+hwmon hwmon34 name=pm8150l_thermal_33
+hwmon hwmon35 name=tcpm_source_psy_c440000.spmi:pmic@2:typec@1500
+hwmon hwmon36 name=ath11k_hwmon
+hwmon hwmon4 name=cpu3_thermal_4
+hwmon hwmon5 name=cluster0_thermal_5
+hwmon hwmon6 name=cluster1_thermal_6
+hwmon hwmon7 name=cpu4_top_thermal_7
+hwmon hwmon8 name=cpu5_top_thermal_8
+hwmon hwmon9 name=cpu6_top_thermal_9
+
+===== DRM / GPU / DISPLAY =====
+total 0
+crw------- 1 root root 226,   0 Feb  7  1970 card0
+crw------- 1 root root 226, 128 Feb  7  1970 renderD128
+card0
+card0-DP-1
+card0-DSI-1
+card0-Writeback-1
+renderD128
+version
+ae94000.dsi.0
+   /sys/class/backlight/ae94000.dsi.0 brightness=2047/2047
+/dev/fb0
+1080,2340
+
+===== REMOTEPROC / DSP =====
+remoteproc0
+remoteproc1
+remoteproc2
+remoteproc3
+   remoteproc0 name=slpi state=offline
+   remoteproc1 name=cdsp state=offline
+   remoteproc2 name=adsp state=offline
+   remoteproc3 name=esoc0 state=offline
+/dev/qrtr-tun
+/dev/snd/controlC0
+/dev/snd/pcmC0D0c
+/dev/snd/pcmC0D0p
+/dev/snd/pcmC0D1c
+/dev/snd/pcmC0D1p
+/dev/snd/timer
+
+===== SOUND =====
+Loopback
+card0
+cards
+devices
+hwdep
+modules
+pcm
+timers
+ 0 [Loopback       ]: Loopback - Loopback
+                      Loopback 1
+
+===== INPUT / TOUCH =====
+N: Name="pm8941_pwrkey"
+H: Handlers=kbd event0 
+N: Name="pm8941_resin"
+H: Handlers=kbd event1 
+N: Name="gpio-keys"
+H: Handlers=kbd event2 
+N: Name="fts"
+H: Handlers=kbd event3 
+
+===== BLUETOOTH =====
+hci0
+
+===== VIDEO / CAMERA =====
+/dev/video0
+/dev/video1
+
+===== FIRMWARE LOADED? =====
+
+===== DMESG ERRORS (tail) =====
+[    2.014264] [ FTS ] System reset DONE!
+[    2.022063] [ FTS ] fts_fw_update: No Cx CRC Error Found! 
+[    2.023101] [ FTS ] fts_fw_update: Verifying if Panel CRC Error... 
+[    2.025131] [ FTS ] fts_fw_update: No Panel CRC Error Found! 
+[    2.026118] [ FTS ] Interrupt Mode
+[    2.027278] [ FTS ] fts_mode_handler: Screen ON... 
+[    2.028258] [ FTS ] fts_mode_handler: Sense ON! 
+[    2.029331] [ FTS ] Interrupt Enabled!
+[    2.030129] [ FTS ] fts_status_event_handler Mutual negative detect Force cal = 01 00 00 00 00 01
+[    2.030255] [ FTS ] Fw Update Finished! error = 00000000
+[    2.030270] [ FTS ] fts_proc_init: proc entry CREATED! 
+[    2.030332] [ FTS ] Probe Finished! 
+[    2.049337] clk: Not disabling unused clocks
+[    2.050175] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    2.051840] PM: genpd: Not disabling unused power domains
+[    2.966409] qcom,pmic-typec c440000.spmi:pmic@2:typec@1500: isr: tx_sig
+[    4.032116] qcom,pmic-typec c440000.spmi:pmic@2:typec@1500: isr: tx_sig
+[    9.919606] Bluetooth: Received HCI_IBS_WAKE_ACK in tx state 0
+[   11.623927] *** THYME MAINLINE INIT (ubuntu 24.04) ***
+[   11.635814] kernel=7.2.0-rc5-sm8250-modem up=11s
+[   11.658594] gadget ready, udc=[a600000.usb ]
+[   11.734688] BOUND udc=a600000.usb
+[   11.743359] ttyGS0 up - handing shell to USB
+[   12.469908] [ FTS ] fts_status_event_handler Enter Water mode = 01 00 00 00 00 00
+[   13.393991] [ FTS ] fts_status_event_handler Force cal = 35 00 00 00 00 00
+[   13.470819] [ FTS ] fts_status_event_handler Exit Water mode = 00 00 00 00 00 00
+[   22.004387] platform sound: deferred probe pending: platform: wait for supplier /soc@0/pinctrl@33c0000/i2s2-active-state
+[   22.019946] platform 33c0000.pinctrl: deferred probe pending: (reason unknown)
+[   22.025913] platform 3210000.soundwire: deferred probe pending: platform: supplier 3200000.rxmacro not ready
+[   22.031869] platform 3230000.soundwire: deferred probe pending: platform: supplier 3220000.txmacro not ready
+[   22.044202] platform 3370000.codec: deferred probe pending: va_macro: unable to get macro clock
+[   22.050204] platform 3200000.rxmacro: deferred probe pending: platform: wait for supplier /soc@0/pinctrl@33c0000/rx-swr-active-state
+[   22.060139] platform 3220000.txmacro: deferred probe pending: platform: wait for supplier /soc@0/pinctrl@33c0000/tx-swr-active-state
+[  230.376853] thermal thermal_zone29: Unable to get temperature, disabling!
+[  230.377262] thermal thermal_zone24: Unable to get temperature, disabling!
+[  230.377521] thermal thermal_zone27: Unable to get temperature, disabling!
+[  230.378193] thermal thermal_zone28: Unable to get temperature, disabling!
+[  230.378647] thermal thermal_zone26: Unable to get temperature, disabling!
+[  230.387026] thermal thermal_zone25: Unable to get temperature, disabling!
+[  230.402185] thermal thermal_zone30: Unable to get temperature, disabling!
+
+===== PKG MGMT =====
+216
+adduser apt base-files base-passwd bash bsdutils ca-certificates coreutils curl dash dbus dbus-bin dbus-daemon dbus-session-bus-common dbus-system-bus-common dbus-user-session debconf debianutils diff
+utils dmsetup dpkg e2fsprogs findutils gcc-14-base:arm64 gir1.2-girepository-2.0:arm64 gir1.2-glib-2.0:arm64 gpgv grep gzip hostname init-system-helpers iproute2 iputils-ping iw krb5-locales less liba
+cl1:arm64 libapparmor1:arm64 libapt-pkg6.0t64:arm64 libargon2-1:arm64 libassuan0:arm64 libattr1:arm64 libaudit-common libaudit1:arm64 libblkid1:arm64 libbpf1:arm64 libbrotli1:arm64 libbsd0:arm64 libbz
+2-1.0:arm64 libc-bin libc6:arm64 libcap-ng0:arm64 libcap2:arm64 libcap2-bin libcbor0.10:arm64 libcom-err2:arm64 libcrypt1:arm64 libcryptsetup12:arm64 libcurl4t64:arm64 libdb5.3t64:arm64 libdbus-1-3:ar
+m64 libdebconfclient0:arm64 libdevmapper1.02.1:arm64 libedit2:arm64 libelf1t64:arm64 libexpat1:arm64 libext2fs2t64:arm64 libfdisk1:arm64 libffi8:arm64 libfido2-1:arm64 libgcc-s1:arm64 libgcrypt20:arm6
+4 libgirepository-1.0-1:arm64 libglib2.0-0t64:arm64 libglib2.0-data libgmp10:arm64 libgnutls30t64:arm64 libgpg-error0:arm64 libgssapi-krb5-2:arm64 libhogweed6t64:arm64 libicu74:arm64 libidn2-0:arm64 l
+ibjson-c5:arm64 libk5crypto3:arm64 libkeyutils1:arm64 libkmod2:arm64 libkrb5-3:arm64 libkrb5support0:arm64 libldap-common libldap2:arm64 liblz4-1:arm64 liblzma5:arm64 libmd0:arm64 libmnl0:arm64 libmou
+nt1:arm64 libncursesw6:arm64 libnettle8t64:arm64 libnghttp2-14:arm64 libnl-3-200:arm64 libnl-genl-3-200:arm64 libnl-route-3-200:arm64 libnpth0t64:arm64 libnss-systemd:arm64 libp11-kit0:arm64 libpam-ca
+p:arm64 libpam-modules:arm64 libpam-modules-bin libpam-runtime libpam-systemd:arm64 libpam0g:arm64 libpcre2-8-0:arm64 libpcsclite1:arm64 libproc2-0:arm64 libpsl5t64:arm64 libpython3-stdlib:arm64 libpy
+thon3.12-minimal:arm64 libpython3.12-stdlib:arm64 libreadline8t64:arm64 librtmp1:arm64 libsasl2-2:arm64 libsasl2-modules:arm64 libsasl2-modules-db:arm64 libseccomp2:arm64 libselinux1:arm64 libsemanage
+-common libsemanage2:arm64 libsepol2:arm64 libsmartcols1:arm64 libsqlite3-0:arm64 libss2:arm64 libssh-4:arm64 libssl3t64:arm64 libstdc++6:arm64 libsystemd-shared:arm64 libsystemd0:arm64 libtasn1-6:arm
+64 libtinfo6:arm64 libudev1:arm64 libunistring5:arm64 libuuid1:arm64 libwrap0:arm64 libx11-6:arm64 libx11-data libxau6:arm64 libxcb1:arm64 libxdmcp6:arm64 libxext6:arm64 libxml2:arm64 libxmuu1:arm64 l
+deb http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports noble main universe
+deb http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports noble-updates main universe
+
+===== INTERNET =====
+nameserver 192.168.1.1
+nameserver 8.8.8.8
+--- 8.8.8.8 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1001ms
+rtt min/avg/max/mdev = 242.201/253.733/265.265/11.532 ms
+2a06:bc80:0:1000::17 archive.ubuntu.com
+2620:2d:4002:1::103 archive.ubuntu.com
+INVENTORY_END

@@ -1,0 +1,9 @@
+=== initv8 preflight 2026-12-13 02:59:06.163 ===
+devices:
+461c1f3f	 fastboot
+current-slot -> current-slot: a Finished. Total time: 0.004s
+product -> product: thyme Finished. Total time: 0.003s
+slot-successful:a -> slot-successful:a: yes Finished. Total time: 0.003s
+slot-successful:b -> slot-successful:b: no Finished. Total time: 0.003s
+unlocked -> unlocked: yes Finished. Total time: 0.002s
+secure -> secure: yes Finished. Total time: 0.004s

@@ -1,0 +1,24 @@
+﻿waiting for fastboot device
+00:58:06  device: USB\VID_18D1&PID_D00D\461C1F3F
+00:58:10  flashing boot
+00:58:10  Fetching super (offset=0, size=100000)             FAILED (fetch:super:0x00000000:0x00100000 request failed: remote: 'unknown command')
+00:58:10  Failed to fetch first 1048576 bytes of super partition
+00:58:14  Sending 'boot_a' (196608 KB)                       OKAY [  4.746s]
+00:58:15  Writing 'boot_a'                                   OKAY [  0.238s]
+00:58:15  Finished. Total time: 5.007s
+00:58:15  flashing vendor_boot
+00:58:15  Fetching super (offset=0, size=100000)             FAILED (fetch:super:0x00000000:0x00100000 request failed: remote: 'unknown command')
+00:58:15  Failed to fetch first 1048576 bytes of super partition
+00:58:17  Sending 'vendor_boot' (98304 KB)                   OKAY [  2.378s]
+00:58:17  Writing 'vendor_boot'                              OKAY [  0.118s]
+00:58:17  Finished. Total time: 2.515s
+00:58:17  flashing dtbo
+00:58:17  Fetching super (offset=0, size=100000)             FAILED (fetch:super:0x00000000:0x00100000 request failed: remote: 'unknown command')
+00:58:17  Failed to fetch first 1048576 bytes of super partition
+00:58:18  Sending 'dtbo' (32768 KB)                          OKAY [  0.801s]
+00:58:18  Writing 'dtbo'                                     OKAY [  0.039s]
+00:58:18  Finished. Total time: 0.858s
+00:58:18  reboot
+00:58:18  Rebooting                                          OKAY [  0.000s]
+00:58:18  Finished. Total time: 0.001s
+00:58:18  DONE

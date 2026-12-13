@@ -1,0 +1,19 @@
+# scripts —— 设备侧脚本
+
+两块内容：
+
+- `harness/`：从 Windows 主机驱动手机的脚本。`rsh.ps1` 是最常用的那个（`ssh -i thyme_key` 直连 192.168.1.91，跑一条命令并回显）；`ser.ps1` / `serial.ps1` / `ser_raw.ps1` 抓 COM4 串口；`sendfiles.ps1` / `send-all.ps1` / `send-deb.ps1` 走 USB 往设备推包；`test_*.ps1` 是内核与镜像的验证矩阵（auth、vbmeta、dtb、gzip、cpio、ofw 等十二条，对应 `logs/boot-tests/`）。
+- `lab/`：直接写在设备上跑的实验脚本，也是最终方案的来源。命名基本对应当时的迭代顺序：
+
+  | 前缀 | 用途 |
+  |---|---|
+  | `desk-*`、`install-desktop.sh`、`setup-desktop.sh` | 桌面从空 X 到可用形态的几轮重构 |
+  | `x-*`、`touch-*`、`deploy-touch.sh` | 触控：Xorg InputDevice → uinput 桥 → udev + libinput 绝对定位 |
+  | `abs-*`、`inj-test.sh`、`evdump*` | 绝对坐标校验与 1 px 误差注入自测 |
+  | `im-*` | fcitx5 安装、默认输入法切换、主题与字号 |
+  | `kbd-*`、`term-swap.sh` | 虚拟键盘唤起/收起、终端替换 |
+  | `svc-install.sh`、`init-*`、`thyme-boot*.sh` | 容器与守护常驻、initramfs init 的多版迭代 |
+  | `screen-guard.sh`、`screen-test.sh` | 只关屏不冻系统的超时息屏 |
+  | `probe-*`、`audit.sh`、`final-state.sh`、`polish.sh` | 现场探测与收尾核验 |
+
+正式版脚本在仓库根目录的 `scripts/`（10 个母本）；这里的 `lab/` 是它们的中间形态，保留是为了让「为什么最后是这套」可追溯。

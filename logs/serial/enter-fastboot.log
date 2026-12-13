@@ -1,0 +1,15 @@
+03:12:39.062  adb reboot bootloader (serial 461c1f3f)
+03:12:40.704  poll fastboot: 
+03:12:42.770  poll fastboot: 
+03:12:44.821  poll fastboot: 
+03:12:46.878  poll fastboot: 
+03:12:48.932  poll fastboot: 
+03:12:50.992  poll fastboot: 
+03:12:53.066  poll fastboot: 
+03:12:55.126  poll fastboot: 
+03:12:57.205  poll fastboot: 461c1f3f	 fastboot
+03:12:57.217  settling 3s for ABL ...
+03:13:05.270  fastboot after settle: ????????????	 fastboot
+03:13:08.415  getvar current-slot: current-slot: a Finished. Total time: 0.003s
+03:13:08.450  getvar product: product: thyme Finished. Total time: 0.002s
+03:13:08.454  RESULT: fastboot ready.

@@ -1,0 +1,308 @@
+
+===== FIRMWARE DIR =====
+ls: cannot access '/lib/firmware': No such file or directory
+
+===== KERNEL CONFIG (firmware/rproc/audio) =====
+CONFIG_EXTRA_FIRMWARE=""
+# CONFIG_MEDIATEK_GE_PHY is not set
+CONFIG_POWER_SUPPLY=y
+# CONFIG_POWER_SUPPLY_DEBUG is not set
+CONFIG_POWER_SUPPLY_HWMON=y
+# CONFIG_MEDIA_CEC_RC is not set
+CONFIG_MEDIA_CEC_SUPPORT=y
+CONFIG_MEDIA_SUPPORT=y
+CONFIG_MEDIA_SUPPORT_FILTER=y
+CONFIG_MEDIA_SUBDRV_AUTOSELECT=y
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+# CONFIG_MEDIA_ANALOG_TV_SUPPORT is not set
+# CONFIG_MEDIA_DIGITAL_TV_SUPPORT is not set
+# CONFIG_MEDIA_RADIO_SUPPORT is not set
+# CONFIG_MEDIA_SDR_SUPPORT is not set
+CONFIG_MEDIA_PLATFORM_SUPPORT=y
+# CONFIG_MEDIA_TEST_SUPPORT is not set
+CONFIG_MEDIA_CONTROLLER=y
+CONFIG_MEDIA_USB_SUPPORT=y
+# CONFIG_MEDIA_PCI_SUPPORT is not set
+CONFIG_MEDIA_PLATFORM_DRIVERS=y
+CONFIG_MEDIA_HIDE_ANCILLARY_SUBDRV=y
+CONFIG_DRM_MSM=y
+CONFIG_DRM_MSM_GPU_STATE=y
+CONFIG_DRM_MSM_KMS=y
+CONFIG_DRM_MSM_KMS_FBDEV=y
+CONFIG_DRM_MSM_MDSS=y
+CONFIG_DRM_MSM_MDP4=y
+CONFIG_DRM_MSM_MDP5=y
+CONFIG_DRM_MSM_DPU=y
+CONFIG_DRM_MSM_DP=y
+CONFIG_DRM_MSM_DSI=y
+CONFIG_DRM_MSM_DSI_28NM_PHY=y
+CONFIG_DRM_MSM_DSI_20NM_PHY=y
+CONFIG_DRM_MSM_DSI_28NM_8960_PHY=y
+CONFIG_DRM_MSM_DSI_14NM_PHY=y
+CONFIG_DRM_MSM_DSI_10NM_PHY=y
+CONFIG_DRM_MSM_DSI_7NM_PHY=y
+CONFIG_DRM_MSM_HDMI=y
+CONFIG_DRM_MSM_HDMI_HDCP=y
+CONFIG_SND_SOC_QCOM=y
+CONFIG_SND_SOC_QCOM_COMMON=y
+CONFIG_SND_SOC_QCOM_SDW=y
+CONFIG_SND_SOC_QCOM_OFFLOAD_UTILS=y
+CONFIG_REMOTEPROC=y
+CONFIG_REMOTEPROC_CDEV=y
+CONFIG_QCOM_Q6V5_COMMON=y
+CONFIG_QCOM_Q6V5_ADSP=y
+CONFIG_QCOM_Q6V5_MSS=y
+CONFIG_QCOM_Q6V5_PAS=y
+# CONFIG_QCOM_Q6V5_WCSS is not set
+CONFIG_IIO=y
+CONFIG_IIO_BUFFER=y
+# CONFIG_IIO_BUFFER_CB is not set
+# CONFIG_IIO_BUFFER_DMA is not set
+# CONFIG_IIO_BUFFER_DMAENGINE is not set
+# CONFIG_IIO_BUFFER_HW_CONSUMER is not set
+CONFIG_IIO_KFIFO_BUF=y
+CONFIG_IIO_TRIGGERED_BUFFER=y
+# CONFIG_IIO_CONFIGFS is not set
+
+===== DMESG: firmware / rproc / adsp / bt / wifi =====
+[    0.000000] [Firmware Bug]: Kernel image misaligned at boot, please fix your bootloader!
+[    0.000000] psci: PSCIv1.1 detected in firmware.
+[    0.000000] psci: [Firmware Bug]: failed to set PC mode: -3
+[    0.255564] qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000
+[    0.255586] qcom_scm firmware:scm: qseecom: untested machine, skipping
+[    0.320898] platform aa00000.video-codec: Adding to iommu group 10
+[    0.997783] remoteproc remoteproc0: slpi is available
+[    0.998847] remoteproc remoteproc0: Direct firmware load for qcom/sm8250/umi/slpi.mbn failed with error -2
+[    0.998871] remoteproc remoteproc0: powering up slpi
+[    0.998957] remoteproc remoteproc0: Direct firmware load for qcom/sm8250/umi/slpi.mbn failed with error -2
+[    0.998979] remoteproc remoteproc0: request_firmware failed: -2
+[    0.999555] remoteproc remoteproc1: cdsp is available
+[    0.999683] remoteproc remoteproc1: Direct firmware load for qcom/sm8250/umi/cdsp.mbn failed with error -2
+[    0.999705] remoteproc remoteproc1: powering up cdsp
+[    0.999804] remoteproc remoteproc1: Direct firmware load for qcom/sm8250/umi/cdsp.mbn failed with error -2
+[    0.999825] remoteproc remoteproc1: request_firmware failed: -2
+[    1.001988] remoteproc remoteproc2: adsp is available
+[    1.012083] remoteproc remoteproc3: esoc0 is available
+[    1.017183] remoteproc remoteproc2: powering up adsp
+[    1.017231] remoteproc remoteproc2: Booting fw image qcom/sm8250/umi/adsp.mbn, size 20517084
+[    1.046117] qcom_q6v5_pas 17300000.remoteproc: error -22 setting up firmware qcom/sm8250/umi/adsp.mbn
+[    1.046479] remoteproc remoteproc2: can't start rproc adsp: -22
+[    1.527580] [drm] Loaded GMU firmware v2.1.8
+[    2.050175] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    2.361502] ath11k_pci 0000:01:00.0: BAR 0 [mem 0x60300000-0x603fffff 64bit]: assigned
+[    2.364681] ath11k_pci 0000:01:00.0: enabling device (0000 -> 0002)
+[    2.367323] ath11k_pci 0000:01:00.0: MSI vectors: 32
+[    2.368456] ath11k_pci 0000:01:00.0: qca6390 hw2.0
+[    2.529479] mhi mhi1: Loading firmware ath11k/QCA6390/hw2.0/amss.bin (4352144 bytes)
+[    3.063721] ath11k_pci 0000:01:00.0: chip_id 0x0 chip_family 0xb board_id 0xff soc_id 0xffffffff
+[    3.071645] ath11k_pci 0000:01:00.0: fw_version 0x101f046e fw_build_timestamp 2022-06-30 10:27 fw_build_id WLAN.HST.1.0.1.r1-01134-QCAHSTSWPL_SILICONZ-1.496061.3.508880.2
+[   11.406374] THYME_MAINLINE M3n-ubuntu-acm firmware_staged rel=ath11k/QCA6390/hw2.0/amss.bin dst=/run/firmware/ath11k/QCA6390/hw2.0/amss.bin
+[   11.434166] THYME_MAINLINE M3n-ubuntu-acm firmware_staged rel=ath11k/QCA6390/hw2.0/board-2.bin dst=/run/firmware/ath11k/QCA6390/hw2.0/board-2.bin
+[   11.459818] THYME_MAINLINE M3n-ubuntu-acm firmware_staged rel=ath11k/QCA6390/hw2.0/m3.bin dst=/run/firmware/ath11k/QCA6390/hw2.0/m3.bin
+[   11.480641] THYME_MAINLINE M3n-ubuntu-acm firmware_staged rel=qca/htbtfw20.tlv dst=/run/firmware/qca/htbtfw20.tlv
+[   11.498412] THYME_MAINLINE M3n-ubuntu-acm firmware_staged rel=qca/htnv20.bin dst=/run/firmware/qca/htnv20.bin
+[   11.515947] THYME_MAINLINE M3n-ubuntu-acm firmware_staged rel=qcom/sm8250/umi/venus.mbn dst=/run/firmware/qcom/sm8250/umi/venus.mbn
+[   11.526321] THYME_MAINLINE M3n-ubuntu-acm firmware_path_set path=/run/firmware
+[   22.025913] platform 3210000.soundwire: deferred probe pending: platform: supplier 3200000.rxmacro not ready
+[   22.031869] platform 3230000.soundwire: deferred probe pending: platform: supplier 3220000.txmacro not ready
+[   22.044202] platform 3370000.codec: deferred probe pending: va_macro: unable to get macro clock
+
+===== REMOTEPROC DETAIL =====
+-- /sys/class/remoteproc/remoteproc0 name=slpi state=offline
+coredump dev device firmware name power recovery state subsystem uevent 
+-- /sys/class/remoteproc/remoteproc1 name=cdsp state=offline
+coredump dev device firmware name power recovery state subsystem uevent 
+-- /sys/class/remoteproc/remoteproc2 name=adsp state=offline
+coredump dev device firmware name power recovery state subsystem uevent 
+-- /sys/class/remoteproc/remoteproc3 name=esoc0 state=offline
+coredump dev device firmware name power recovery state subsystem uevent 
+drwxr-xr-x 2 root root 0 Dec 13 16:58 apq8016-lpass-cpu
+drwxr-xr-x 2 root root 0 Dec 13 16:58 lpass-gfm-clk
+drwxr-xr-x 2 root root 0 Dec 13 16:58 lpass_aon_cc-sc7280
+drwxr-xr-x 2 root root 0 Dec 13 16:58 lpass_audio_cc-sc7280
+drwxr-xr-x 2 root root 0 Dec 13 16:58 lpass_core_cc-sc7280
+drwxr-xr-x 2 root root 0 Dec 13 16:58 lpass_hm-sc7280
+drwxr-xr-x 2 root root 0 Dec 13 16:58 lpasscc-sc8280xp
+drwxr-xr-x 2 root root 0 Dec 13 16:58 q6apm-lpass-dais
+drwxr-xr-x 2 root root 0 Dec 13 16:58 q6prm-lpass-clock
+drwxr-xr-x 2 root root 0 Dec 13 16:58 qcom-milos-lpass-lpi-pinctrl
+
+===== BATTERY / CHARGER =====
+total 0
+lrwxrwxrwx 1 root root 0 Dec 13 16:58 pm8150b-battery -> ../../devices/platform/thyme-battery/power_supply/pm8150b-battery
+lrwxrwxrwx 1 root root 0 Dec 13 16:58 tcpm-source-psy-c440000.spmi:pmic@2:typec@1500 -> ../../devices/platform/soc@0/c440000.spmi/spmi-0/0-02/c440000.spmi:pmic@2:typec@1500/power_supply/tcpm-source-psy-c440000.spmi:pmic@2:typec@1500
+-- /sys/class/power_supply/pm8150b-battery
+DEVTYPE=power_supply
+OF_NAME=thyme-battery
+OF_FULLNAME=/thyme-battery
+OF_COMPATIBLE_0=xiaomi,thyme-battery
+OF_COMPATIBLE_N=1
+POWER_SUPPLY_NAME=pm8150b-battery
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_STATUS=Charging
+POWER_SUPPLY_PRESENT=1
+POWER_SUPPLY_TECHNOLOGY=Li-ion
+POWER_SUPPLY_VOLTAGE_MAX_DESIGN=4450000
+POWER_SUPPLY_VOLTAGE_MIN_DESIGN=3400000
+POWER_SUPPLY_VOLTAGE_NOW=4381854
+POWER_SUPPLY_CAPACITY=98
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_SCOPE=System
+-- /sys/class/power_supply/tcpm-source-psy-c440000.spmi:pmic@2:typec@1500
+DEVTYPE=power_supply
+OF_NAME=typec
+OF_FULLNAME=/soc@0/spmi@c440000/pmic@2/typec@1500
+OF_COMPATIBLE_0=qcom,pm8150b-typec
+OF_COMPATIBLE_N=1
+POWER_SUPPLY_NAME=tcpm-source-psy-c440000.spmi:pmic@2:typec@1500
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_ONLINE=1
+POWER_SUPPLY_VOLTAGE_MAX=5000000
+POWER_SUPPLY_VOLTAGE_MIN=5000000
+POWER_SUPPLY_VOLTAGE_NOW=5000000
+POWER_SUPPLY_CURRENT_MAX=0
+POWER_SUPPLY_CURRENT_NOW=0
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_USB_TYPE=[C] PD PD_PPS PD_SPR_AVS PD_PPS_SPR_AVS
+[    0.059175] /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.061166] /soc@0/phy@88e8000: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.061260] /soc@0/usb@a6f8800/usb@a600000: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.062598] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42
+[    0.062670] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/phy@88e8000
+[    0.062738] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/usb@a6f8800/usb@a600000
+[    0.064571] /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.075897] /soc@0/phy@88e8000: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.077177] /soc@0/usb@a6f8800/usb@a600000: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.082564] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42
+[    0.082642] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/phy@88e8000
+[    0.082736] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/usb@a6f8800/usb@a600000
+[    0.352260] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42
+[    0.352378] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/phy@88e8000
+[    0.352512] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/usb@a6f8800/usb@a600000
+[    0.353261] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42
+[    0.353414] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/phy@88e8000
+[    0.353561] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/usb@a6f8800/usb@a600000
+[    0.878151] /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.879765] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42
+[    0.879832] /soc@0/geniqup@8c0000/i2c@884000/typec-mux@42: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.963369] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/usb@a6f8800/usb@a600000
+[    0.963555] /soc@0/usb@a6f8800/usb@a600000: Fixed dependency cycle(s) with /soc@0/spmi@c440000/pmic@2/typec@1500/connector
+[    0.969219] pm8150b-battery thyme-battery: pm8150b battery registered: 4407 mV -> 100%
+[    1.155764] /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Fixed dependency cycle(s) with /soc@0/phy@88e8000
+[    1.301201] OF: /soc@0/spmi@c440000/pmic@2/typec@1500/connector: Read of boolean property 'accessory-mode-audio' with a value.
+[    2.966409] qcom,pmic-typec c440000.spmi:pmic@2:typec@1500: isr: tx_sig
+[    4.032116] qcom,pmic-typec c440000.spmi:pmic@2:typec@1500: isr: tx_sig
+
+===== VIDEO / MEDIA =====
+video0 name=qcom-iris-decoder
+video1 name=qcom-iris-encoder
+
+===== TOUCH DETAIL =====
+[    1.852607] [ FTS ] fts_probe: driver ver: 5.2.4
+[    1.852868] [ FTS ] parse_dt:tp vendor: 72
+[    1.852878] [ FTS ] Unable to read tp color
+[    1.853104] [ FTS ] Unable to read tp hw version
+[    1.853181] [ FTS ] parse_dt:fw_name: st_fts_j2_2.ftb
+[    1.853186] [ FTS ] parse_dt:limit_name: stm_fts_production_limits_2.csv
+[    1.864099] input: fts as /devices/platform/soc@0/ac0000.geniqup/a94000.i2c/i2c-13/13-0049/input/input3
+[    1.864417] fts_input_symlink: driver_path=/sys/devices/platform/soc@0/ac0000.geniqup/a94000.i2c/i2c-13/13-0049/input/input3
+[    1.864732] [ FTS ] System resetting...
+[    1.889147] [ FTS ] System reset DONE!
+[    1.894161] [ FTS ] FW VER = 0124 
+[    1.894224] [ FTS ] SVN REV = 3444 
+[    1.894283] [ FTS ] CONFIG VER = 0008 
+[    1.894345] [ FTS ] CONFIG PROJECT ID = 0000 
+[    1.897887] [ FTS ] CX VER = FFFF 
+[    1.900298] [ FTS ] CX PROJECT ID = 0000 
+[    1.903381] [ FTS ] AFE VER: CFG = 05 - CX = 05 - PANEL = 05 
+[    1.907051] [ FTS ] Release Info =  
+[    1.922789] [ FTS ] Echo FOUND... OK!
+[    1.926396] [ FTS ] fts_get_lockdown_info signature:A5 id:70 70 beforecnt:1,aftercnt:2
+total 0
+crw------- 1 root root 13, 64 Feb  7  1970 event0
+crw------- 1 root root 13, 65 Feb  7  1970 event1
+crw------- 1 root root 13, 66 Feb  7  1970 event2
+crw------- 1 root root 13, 67 Feb  7  1970 event3
+fts
+
+===== GPU / DRM STATE =====
+DP-1
+DSI-1
+Writeback-1
+clients
+crtc-0
+crtc-1
+crtc-2
+debug
+devfreq
+disable_err_irq
+encoder-0
+encoder-1
+encoder-2
+fb
+framebuffer
+gem
+gem_names
+gpu
+hangcheck_period_ms
+hangrd
+internal_clients
+kms
+mm
+name
+rd
+shrink
+stall_reenable_time_us
+state
+plane[46]: plane-0
+	crtc=crtc-0
+	fb=97
+		allocated by = [fbcon]
+		refcount=2
+		format=XR24 little-endian (0x34325258)
+		modifier=0x0
+		size=1080x2340
+		layers:
+			size[0]=1080x2340
+			pitch[0]=4352
+			offset[0]=0
+			obj[0]:
+				name=0
+				refcount=2
+				start=0010101a
+				size=10186752
+				imported=no
+	crtc-pos=1080x2340+0+0
+	src-pos=1080.000000x2340.000000+0.000000+0.000000
+	rotation=1
+	normalized-zpos=0
+	color-encoding=ITU-R BT.601 YCbCr
+	color-range=YCbCr limited range
+	color_mgmt_changed=0
+	color-pipeline=0
+	stage=1
+	sspp[0]=sspp_8
+	multirect_mode[0]=none
+	multirect_index[0]=solo
+
+===== CLK / REGULATOR SUMMARY =====
+568
+                                 enable  prepare  protect                                duty  hardware                            connection
+   clock                          count    count    count        rate   accuracy phase  cycle    enable   consumer                         id
+---------------------------------------------------------------------------------------------------------------------------------------------
+ 1d87000.phy::tx_symbol_0            0       0        0        0           0          0     50000      Y   deviceless                      no_connection_id         
+ 1d87000.phy::rx_symbol_1            0       0        0        0           0          0     50000      Y   deviceless                      no_connection_id         
+
+===== WHO AM I (dtb) =====
+xiaomi,thyme qcom,sm8250 
+=== author initramfs menu? ===
+#address-cells
+#size-cells
+bootargs
+framebuffer@9c000000
+kaslr-seed
+name
+pureason
+ranges
+stdout-path
+PROBE2_END

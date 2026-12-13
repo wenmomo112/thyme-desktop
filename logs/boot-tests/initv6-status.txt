@@ -1,0 +1,44 @@
+initv6 round status  2026-12-13 01:49 (CST)
+=============================================
+
+DELIVERED IMAGE VERIFICATION (offline, no device touched)
+- URL: https://aka.doubaocdn.com/s/yFOczbAQy8
+- file: build\Image-initv6
+- size: 48736768 bytes  (expected 48736768)  OK
+- sha256: c1f739bbc0d5ff794e26c369f422940f6aa341958e8a1fafbae0cf6e6e61067f  OK
+- version string present: "Linux version 6.11.0 ... SMP"; build stamp
+  "Dec 13 01:40:07" found in Image. Initramfs markers are inside compressed
+  embedded ramdisk, not visible in raw ASCII scan (expected).
+
+BOOT IMAGE
+- build\boot-initv6.img  201326592 bytes (192MB boot, padded)
+- header: ANDROID!  kernel=48736768  ramdisk=0 (build\empty, 0 bytes)
+- cmdline: console=ttyMSM0,115200n8 console=ttyGS0,115200
+  earlycon=qcom_geni,0xa90000 panic=10 loglevel=8
+
+DEVICE STATE AT EXPERIMENT TIME
+- fastboot devices: EMPTY (polled 3x over ~18s, plus 2 later checks)
+  serial 461c1f3f NOT visible.
+- No VID_18D1 (fastboot/adb), no VID_05C6 (EDL 9008), no VID_2717 (Xiaomi
+  MTP/ADB) present.
+- adb devices: empty.
+- Unidentified USB gadget present: VID_1D6B&PID_0121 composite, MI_00 bound
+  to usbser as COM4. Read-only 115200 for 5s: 0 bytes. Identity unresolved;
+  NOT counted as ACM console (expected ACM is VID_1D6B&PID_0104).
+- External UART dongle COM3 (VID_1A86&PID_CA21, serial CT21INCH): read-only
+  115200 for 5s: 0 bytes.
+
+ACTION TAKEN
+- tools\run_test_boot.ps1 -BootImg build\boot-initv6.img -Tag initv6 aborted
+  at preflight device check (exit 1). NO partition flashed: dtbo_a,
+  vendor_boot_a, boot_a, super, modem all untouched.
+- Log: build\test-initv6.log. No usb/serial/adb/pstore log produced because
+  the boot experiment never started.
+
+BLOCKED - NEED MANUAL PHYSICAL RECOVERY
+- Phone is not reachable in fastboot and shows no known USB interface.
+- Per iron rule: stopped, no blind retries.
+- Recovery needed: hold power 12-15s to force off, then vol-down + power to
+  enter fastboot; confirm `fastboot devices` lists 461c1f3f before any flash.
+- Once back in fastboot, rerun:
+  tools\run_test_boot.ps1 -BootImg build\boot-initv6.img -Tag initv6

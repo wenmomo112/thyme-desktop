@@ -133,7 +133,12 @@ thyme-desktop-project/
 │   ├── thyme-boot.sh          # 开机钩子 8 段
 │   ├── screen-guard           # 息屏守护
 │   ├── xorg.conf              # 只有 Device/Monitor/Screen，输入交给 udev
-│   └── tint2rc                # 面板配置（tint2 17 新语法）
+│   ├── tint2rc                # 面板配置（tint2 17 新语法）
+│   ├── harness/               # Windows 侧驱动脚本：ssh 远程执行、串口抓取、镜像验证矩阵
+│   └── lab/                   # 设备上跑过的中间版本脚本，迭代过程可追溯
+├── worklog/                   # 当时的原始笔记（PROGRESS/REPORT/RUNBOOK/FIRMWARE + 备份清单）
+├── logs/                      # 真机过程日志：dsh 会话实录、串口、启动测试、阶段性报告、设备清单
+├── artifacts/                 # 过程截图：从内核刷屏到最终桌面、输入法候选窗、壁纸
 └── screenshots/
 ```
 
@@ -180,6 +185,22 @@ desktop start
 - Ubuntu 的 fcitx5 没带 XIM 模块（`Cannot find libxim`），`xterm` 打不了中文，必须换 GTK 终端
 - 面板配置是 tint2 17 新语法：`background_color` + `background id` 块，旧的 `backgrounds/panel_background_id` 会报 invalid option
 
-## 10. 许可
+## 10. 过程日志与产物（原始证据）
+
+仓库里的 `logs/`、`artifacts/`、`worklog/` 不是事后写的总结，是当天的原始记录，出了问题可以直接对时间线。
+
+| 位置 | 有什么 | 为什么值得看 |
+|---|---|---|
+| `logs/dsh/` | 三份会话实录：内核与早期启动、启动链与刷写、桌面/触控/输入法/服务。逐条保留设备侧命令与真实输出 | `tryN no udc yet` 是怎么清掉的、为什么必须 v1 header、libinput 绝对定位最后怎么定的，全在命令行级别写着 |
+| `logs/serial/` | USB CDC-ACM（COM4）抓的串口输出、fastboot 探测、设备在线监测 | 开机链断在哪一步，靠这个定位 |
+| `logs/boot-tests/` | initv6 / initv8 / initv9 三代 initramfs 的实测日志与现场状态 | 三个失败方向和各自的现象，可直接对照 |
+| `logs/reports/` | 两份阶段性测试报告 | 当时的假设、验证方式、结论 |
+| `logs/inventory/` | 分区表、ABL 变量、内核运行配置、包与库清单 | 换机器复现时，先确认这些事实对得上 |
+| `artifacts/screens/` | 18 张过程截图：内核刷屏 → X 起来 → 面板成形 → 触控 1:1 → 输入法候选窗 | 每个阶段的屏幕长什么样，一眼可比 |
+| `worklog/` | 当时的 `PROGRESS.md`、`REPORT.md`、`RUNBOOK.md`、`FIRMWARE.md` 与备份清单 | 保留了错误结论与改口过程，不是美化版 |
+
+`logs/dsh/` 的处理原则：原始会话有 2 MB 以上且混着与项目无关的机器内容，所以**只保留命中关键词的调用**（thyme/10S/sm8250/fastboot/serial/dev/input/xorg/libinput/fcitx/dpms…），并把 root 密码、WiFi 密码、SSH 私钥、账号信息统一抹成 `***`，单条输出截断 1100 字符——原始长日志仍然在 `serial/` 和 `boot-tests/` 里。
+
+## 11. 许可
 
 MIT。作者 init 与 `thyme-menu.img` 沿用原项目（`thyme-mainline`）的分发方式，本仓库只包含我们自己写的部署脚本与文档。

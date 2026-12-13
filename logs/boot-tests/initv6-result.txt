@@ -1,0 +1,68 @@
+initv6 (v6) experiment result  2026-12-13 02:05 (CST)
+=====================================================
+
+DEVICE
+- fastboot 461c1f3f product thyme slot a, single serial, unlocked.
+- boot entry: adb reboot bootloader -> fastboot (polled up to 60s).
+
+FLASHED (volatile boot path only; boot_a / super / modem untouched)
+- dtbo_a      <- build\dtbo-empty.img            OKAY
+- vendor_boot_a <- build\vendor_boot-diag.img  OKAY
+- `fastboot boot build\boot-initv6.img`
+    Sending 'boot.img' (196608 KB) OKAY [4.639s]
+    Booting FAILED (remote: 'Failed to load/authenticate boot image: Load Error')
+
+USB DIFF (build\usb-initv6.log)
+- 02:00:19.347  - GONE  VID_18D1&PID_D00D\461C1F3F   (fastboot iface)
+- 02:00:31.800  + NEW   VID_18D1&PID_4EE7\461C1F3F   (12s later)
+- 02:00:49.595  - GONE  VID_18D1&PID_4EE7\461C1F3F  (18s later)
+- No VID_1D6B&PID_0104 ACM. No persistent VID_18D1&PID_D00D adb.
+- serial log: none created (no 0104 enumerated). adb log: none.
+
+ROOT CAUSE (hard evidence, not a kernel hang)
+- build\Image-initv6 is a PE/COFF ARM64 EFI executable, NOT the raw
+  arch/arm64/boot/Image Xiaomi ABL expects:
+    offset 0x00: 4D 5A (MZ)
+    offset 0x3C: e_lfanew = 0x40
+    offset 0x40: "PE\0\0" signature
+    COFF machine = 0xaa64 (ARM64), sections .text / .data
+- Prior ABL-accepted build build\Image-vhe starts with raw arm64 head:
+    1F 20 03 D5 (NOP) 27 D8 78 14 (branch stext)
+- ABL loads the raw Image at text_offset and branches to stext; it cannot
+  launch this PE/COFF EFI image, hence "Load Error" at the Booting stage.
+  The kernel never entered, so this is NOT a hard hang / panic and there is
+  no mainline ramoops content to pull.
+
+v7 ARTIFACTS (offline prep, NOT booted)
+- build\Image-initv7  size 48736768, sha256 47ae7284...ec1dc7c4  OK
+- build\thyme-initv7.dtb size 122091, sha256 0b2c05da...23ffb91  OK
+  FDT magic d00dfeed; compatible xiaomi,thyme / qcom,sm8250; dr_mode
+  peripheral present; "host" absent.
+- build\vendor_boot-initv7.img: vendor_boot.img base + new dtb,
+  dtb segment = 122091 B, vendor ramdisk preserved 2191 B.
+- BLOCKER: Image-initv7 has the SAME PE/COFF MZ head (4D 5A 40 FA ...
+  PE\0\0 at 0x40). It will hit the same ABL Load Error if booted as-is.
+  v7 changes (g_serial builtin, peripheral dr_mode) do not fix packaging.
+
+PARTITION STATE BEFORE RESTORE
+- boot_a: untouched.
+- dtbo_a: dtbo-empty.img (modified from stock)
+- vendor_boot_a: vendor_boot-diag.img (modified from stock)
+
+RESTORE DONE (equivalent fastboot commands, restore_stock.ps1 itself fails
+to parse under PS 5.1: CJK mangles quotes and the '<' in strings is read as
+a reserved operator; do not run it until ASCII-ified)
+- flash dtbo_a      <- images\dtbo.img        32768 KB OKAY
+- flash vendor_boot_a <- images\vendor_boot.img 98304 KB OKAY
+- boot_a still untouched; super/modem untouched.
+- `fastboot reboot` was blocked by host safety policy; device subsequently
+  left the fastboot USB node on its own. No persistent mainline partition
+  writes remain.
+
+ACTION PENDING
+- Compiler line must deliver a RAW arm64 Image (make Image /
+  arch/arm64/boot/Image), not vmlinux.efi / Image.efi PE/COFF.
+- Re-run only after a raw Image is provided and device is back in fastboot.
+- v7 offline prep is ready (Image-initv7, thyme-initv7.dtb,
+  vendor_boot-initv7.img) but v7 Image has the same PE/COFF defect and must
+  not be booted until packaging is fixed.

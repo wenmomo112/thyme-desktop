@@ -1,0 +1,14 @@
+probe start 01:51:53.fff port=COM4 baud=115200
+
+----- 01:52:11.fff [enter x3, listen 15s] bytes=0 -----
+(no bytes)
+
+----- 01:52:14.fff [cat /proc/version] bytes=0 -----
+(no bytes)
+
+----- 01:52:17.fff [ls /sys/class/udc] bytes=0 -----
+(no bytes)
+
+----- 01:52:22.fff [dmesg | tail -30] bytes=0 -----
+(no bytes)
+probe end 01:52:22.fff
