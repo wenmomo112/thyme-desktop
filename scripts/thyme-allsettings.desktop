@@ -2,8 +2,8 @@
 Type=Application
 Version=1.0
 Name=全部设置
-Comment=XFCE 设置管理器（显示/旋转/键盘/外观/电源/鼠标触摸）
-Exec=xfce4-settings-manager
+Comment=XFCE 设置管理器（显示/旋转/键盘/外观/电源/触摸），打开即撑满屏幕
+Exec=/usr/local/bin/thyme-allsettings
 Icon=/usr/share/thyme/icons/allset.png
 Terminal=false
 Categories=Settings;

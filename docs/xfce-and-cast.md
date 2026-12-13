@@ -125,3 +125,5 @@ websockify --web /usr/share/novnc 6080 127.0.0.1:5901
 搜狗输入法的情况：官方 Linux 包只发 amd64（且基于 fcitx4），这台是 arm64 + fcitx5，
 装上去会和现有输入法框架打架；所以中文输入继续用 `fcitx5-pinyin`（apt 里的 arm64 原生包），
 中英切换用面板按钮解决。若之后要试搜狗，建议单独装 fcitx4 并存而不是替换框架。
+
+> 已知小瑕疵：`xfce4-settings-manager` 是固定网格，18pt 字号下部分标签会截断（入口可点），需要更整齐可临时把字号降到 14 档。
