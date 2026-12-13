@@ -1,0 +1,48 @@
+#!/bin/sh
+# thyme-sysinfo —— 终端里看清 CPU / 内存 / 温度 / 磁盘 / 电池 / 占用最高的进程
+# 只读 /proc 与 /sys，不依赖额外工具（ps 来自 procps，系统自带）
+
+PREV=/run/thyme-cpu-prev
+cpu_pct() {
+  set -- $(awk '/^cpu /{print $2,$3,$4,$5,$6,$7,$8}' /proc/stat)
+  busy=$(( $1 + $2 + $3 ))
+  total=$(( busy + $5 + $6 + $7 ))
+  if [ -f "$PREV" ]; then
+    . "$PREV"
+    db=$(( busy - PB )); dt=$(( total - PT ))
+    if [ "$dt" -gt 0 ]; then p=$(( db * 100 / dt )); else p=0; fi
+  else
+    p=0
+  fi
+  printf 'PB=%s\nPT=%s\n' "$busy" "$total" > "$PREV"
+  echo "$p"
+}
+
+mem() {
+  awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2}
+       END{printf "%d %d %d", (t-a)/1024, t/1024, (t-a)*100/t}' /proc/meminfo
+}
+
+TMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
+BAT=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)
+ST=$(cat /sys/class/power_supply/*/status 2>/dev/null | head -1)
+UP=$(cut -d. -f1 /proc/uptime)
+DAYS=$(( UP / 86400 )); HRS=$(( (UP % 86400) / 3600 ))
+PROCS=$(ls /proc | grep -c '^[0-9]')
+DISK=$(df -h / | awk 'NR==2{print $3" / "$2"  ("$5")"}')
+LOAD=$(cut -d' ' -f1-3 /proc/loadavg)
+CPU=$(cpu_pct)
+set -- $(mem)
+
+echo "内核    $(uname -r)   架构 $(dpkg --print-architecture)"
+echo "运行    ${DAYS} 天 ${HRS} 小时   负载 ${LOAD}   ${PROCS} 个进程"
+printf 'CPU     %s%%   内存 %s / %s MB (%s%%)\n' "$CPU" "$1" "$2" "$3"
+printf '温度    %s C   电池 %s%% %s\n' $(( TMP / 1000 )) "$BAT" "$ST"
+echo "磁盘    $DISK"
+echo
+echo "占用最高的进程（按 RSS 排序）："
+ps -eo pid,pcpu,rss,comm --sort=-rss 2>/dev/null | head -11 |
+  awk 'NR==1{printf "%7s %6s %9s  %s\n","PID","%CPU","RSS(KB)","命令"; next}
+       {printf "%7s %6s %9s  %s\n",$1,$2,$3,$4}'
+echo
+echo "提示：图形进程管理器 = 面板「进程」按钮（xfce4-taskmanager），可结束进程"

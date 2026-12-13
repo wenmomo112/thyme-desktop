@@ -35,8 +35,10 @@ if command -v xfconf-query >/dev/null 2>&1; then
   xfconf-query -c xsettings -p /Gtk/TitlebarFontName -s "DejaVu Sans Bold $TF" 2>/dev/null
   xfconf-query -c xfwm4 -p /general/title_font -s "DejaVu Sans Bold $TF" 2>/dev/null
   xfconf-query -c xfce4-panel -p /panels/panel-1/size -s "$PH" 2>/dev/null
-  xfconf-query -c xfce4-panel -p /plugins/plugin-2/digital-time-font -s "DejaVu Sans Bold $BF" 2>/dev/null
-  xfconf-query -c xfce4-panel -p /plugins/plugin-2/digital-date-font -s "DejaVu Sans $TF" 2>/dev/null
+  for ck in /plugins/plugin-17 /plugins/plugin-2; do
+    xfconf-query -c xfce4-panel -p $ck/digital-time-font -s "DejaVu Sans Bold $BF" 2>/dev/null
+    xfconf-query -c xfce4-panel -p $ck/digital-date-font -s "DejaVu Sans $TF" 2>/dev/null
+  done
 fi
 
 # 虚拟键盘已弹出则按新字号重开

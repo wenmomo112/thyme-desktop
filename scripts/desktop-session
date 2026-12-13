@@ -2,8 +2,11 @@
 # thyme 桌面会话：Xorg :0 → xfwm4 + xfsettingsd + xfce4-panel（XFCE 完整组件），
 # 保留自研的旋转/字号/息屏/输入法入口
 export DISPLAY=:0
-export LANG=C.UTF-8
-export LC_ALL=C.UTF-8
+# 系统界面语言：中文（翻译文件缺失时回落英文，不会乱码）
+export LANG=zh_CN.UTF-8
+export LANGUAGE=zh_CN:zh
+export LC_MESSAGES=zh_CN.UTF-8
+unset LC_ALL
 export XDG_RUNTIME_DIR=/tmp/runtime-root
 export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx

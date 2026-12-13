@@ -1,19 +1,22 @@
 #!/bin/sh
-# 桌面欢迎面板：显示系统/网络状态，并留一个可用的 shell
+# 桌面欢迎页：显示系统/网络/资源状态，并留一个可用的 shell
 clear
 echo "=================================================="
-echo "  thyme · 主线 Linux 桌面（X11 + openbox）"
+echo "  thyme · 主线 Linux 手机桌面（XFCE 4.18）"
 echo "=================================================="
 echo " 内核   : $(uname -r)"
 echo " 机器   : $(uname -m)  内存 $(free -m | awk '/Mem:/{print $2}') MB"
 echo " 根文件 : $(df -h / | awk 'NR==2{print $2" 已用 "$3" 可用 "$4}')"
 echo ""
-echo " 无线   : $(iw dev wlan0 link 2>/dev/null | sed -n 's/^Connected to .* (on .*)/已连接/p' | head -1) $(iw dev wlan0 link 2>/dev/null | sed -n 's/\tSSID: //p' | head -1)"
+echo " 无线   : $(iw dev wlan0 link 2>/dev/null | sed -n 's/\tSSID: //p' | head -1)"
 echo " 地址   : $(ip -4 -br addr show wlan0 2>/dev/null | awk '{print $3}')"
+echo " 电量   : $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)%  温度 $(($(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)/1000))C"
 echo " SSH    : ssh root@$(ip -4 -br addr show wlan0 2>/dev/null | awk -F/ '{print $1}' | awk '{print $3}')"
 echo ""
-echo " 命令   : wifi list | wifi connect <SSID> <密码> | wifi status"
-echo "           desktop status | desktop shot | desktop restart"
+echo " 常用   : thyme-sysinfo（CPU/内存/温度/进程排行）"
+echo "          进程 → 面板「进程」按钮（图形任务管理器）"
+echo "          wifi list | wifi connect <SSID> <密码> | wifi status"
+echo "          thyme-cast status | thyme-cast url（投屏）"
 echo "=================================================="
 echo ""
 exec sh

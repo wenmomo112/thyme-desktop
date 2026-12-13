@@ -43,11 +43,13 @@ ABL → boot_a(thyme-menu.img, v1 header)
 自写的那套只保留真正缺的部分（WiFi 因为没有 NetworkManager 才自己写）。
 
 - **窗口管理**：`xfwm4`，主题 `Default-xhdpi`，标题 16px，按钮布局 `|C`（手机上只留关闭键，双击标题最大化）
-- **面板**：`xfce4-panel` 底部 96px，8 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 网 / 投屏 / 全部设置，右侧时钟 + 电量
+- **面板**：`xfce4-panel` 底部 84px，9 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 投屏 / 网 / 进程 / 全部设置，右侧 CPU+内存 双条 + 时钟 + 电量
 - **设置**：面板「设置」= 自写中心（WiFi 扫描连接、亮度、旋转、字号、输入法、息屏超时）；「全部设置」= `xfce4-settings-manager`（显示/键盘/外观/触摸/电源全套）
 - **文件**：`thunar`（单击打开、图标视图、缩略图），桌面项 `thyme-file.desktop`
 - **壁纸**：`feh --bg-fill` 铺 1080×2340 竖图
-- **终端**：`xfce4-terminal` 启动即欢迎面板（内核/内存/无线/地址/命令提示）
+- **终端**：`xfce4-terminal` 启动即欢迎面板（内核/内存/无线/电量/温度/常用命令）
+- **进程**：面板「进程」= `xfce4-taskmanager`（`thyme-taskman` 包装成 1020×1560 手指尺寸），进程树、搜索、结束进程
+- **资源**：面板两条竖条是 `xfce4-systemload-plugin`（CPU/内存，2 秒刷新）；终端 `thyme-sysinfo` 一屏输出 CPU%/内存/温度/电池/磁盘/RSS 前 10
 - **虚拟键盘**：`xvkbd` 贴底 1080×400，`-xrm` 把字体顶到 34px，面板「键」一键开合
 - **输入法**：`fcitx5 + pinyin`，面板「中英」= `fcitx5-remote -t`，一步切中/英
 - **字号档位**：`thyme-scale 0|1|2|3` 一次改 xsettings 字体 + 面板高度 + 时钟字号 + 键盘字号 + 终端字体
@@ -71,6 +73,36 @@ websockify --web /usr/share/novnc 6080 127.0.0.1:5901
 - 电脑浏览器直接打开，无需装客户端；点击等于手指点击，键盘走 fcitx5 拼音
 - 投屏期间 `screen-guard` 看到 `/run/thyme-cast-active` 就不息屏（内存/CPU/容器照常）
 - Miracast 不适用（这版内核没有 WFD 驱动）；RDP 会和 `:0` 抢会话；scrcpy 是 adb 通道用不上 —— 细节见 `docs/xfce-and-cast.md`
+
+## 2.6 中文化、进程与资源查看、硬件现状
+
+三件事都不靠"手感"，各有实测与文档：
+
+**中文界面**（`docs/zh-cn.md`）——不是改个 `LANG` 就完事。rootfs 做镜像时在 `/etc/dpkg/dpkg.cfg.d/excludes` 里删掉了 `*.mo`，
+导致 `zh_CN` 目录是空的：locale 生成了也全是英文。去掉那条 `path-exclude` 后强制重装 XFCE 组件，`.mo` 从 45 个恢复到 666 个，
+会话里再显式 `LANG=zh_CN.UTF-8 / LANGUAGE=zh_CN:zh`（`LC_ALL` 必须 unset，它会压掉全部 `LC_*`），设置中心、任务管理器、右键菜单即全中文。
+
+![中文设置中心](screens/settings-zh.png)
+
+**进程与资源**（`docs/monitor.md`）——`thyme-sysinfo` 在真机上给出：
+
+```
+CPU     13%   内存 2160 / 11409 MB (19%)
+温度    43 C   电池 87% Discharging
+   1480    3.5    471976  qq
+  23323    4.8    176476  Xorg
+```
+
+**硬件现状**（`docs/hardware.md`）——`thyme-hw` 现场探测后用一句话回答"手机外设到底通了几样"：
+
+| 项 | 现状 |
+|---|---|
+| 触摸 / 按键 / 显示 / 背光 / 电池 / 温度 / WiFi / 视频硬解 | 已通 |
+| 相机 | **未通**：`/dev/video0,1` 是 Venus 编解码器，设备树无 CAMSS/CSI/sensor |
+| 加速度/光线等传感器 | **未通**：`iio:device*` 只有 PMIC 的 ADC，I²C 上扫不到 sensor |
+| 振动马达 | **未通**：内核编了 `PM8XXX_VIBRATOR`/`PWM_VIBRA`，设备树没有对应节点，驱动没绑定 |
+
+这三样都在设备树 + 内核驱动层，装软件绕不过去；要补得改 DTS 重编内核，属于下一期 kernel 工作。
 
 ## 3. 触控：从「模拟鼠标」到 1:1 绝对定位
 
@@ -147,6 +179,9 @@ thyme-desktop-project/
 │   ├── INPUT-AND-TOUCH.md     # 触控排查全过程（含所有失败路径）
 │   ├── POWER-AND-SCREEN.md    # 息屏/背光/DPMS/无 RTC 校时
 │   ├── xfce-and-cast.md       # 桌面栈迁移到 XFCE + 投屏协议选型与实现
+│   ├── monitor.md             # 进程管理与 CPU/内存/温度查看
+│   ├── zh-cn.md               # 把整个桌面切成中文（含 dpkg 删 .mo 的坑）
+│   ├── hardware.md            # 相机/传感器/振动的真机探测结论
 │   └── GAPS.md                # 与成熟移动 Linux 的差距清单
 ├── xfconf/                    # XFCE 四通道母本：xsettings/xfwm4/thunar/panel/power
 ├── scripts/
@@ -155,6 +190,9 @@ thyme-desktop-project/
 │   ├── desktop-welcome        # 中文欢迎面板
 │   ├── thyme-scale            # 0~3 档统一改字号/面板高度/键盘字号
 │   ├── thyme-cast             # 投屏开关（x11vnc + websockify + noVNC）
+│   ├── thyme-taskman          # 任务管理器包装（窗口撑到 1020×1560）
+│   ├── thyme-sysinfo          # 终端速查：CPU/内存/温度/电池/进程排行
+│   ├── thyme-hw               # 硬件支持自检（相机/传感器/振动是否可用）
 │   ├── kbd-toggle             # xvkbd 开合
 │   ├── wifi                   # wpa_cli 封装（status/list/connect/disconnect/ip）
 │   ├── thyme-svc              # 20s 巡检守护

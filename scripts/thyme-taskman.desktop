@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=进程
+Comment=任务管理器：进程列表、CPU/内存占用、结束进程
+Exec=/usr/local/bin/thyme-taskman
+Icon=/usr/share/thyme/icons/taskman.png
+Terminal=false
+Categories=System;Utility;
+StartupNotify=false
