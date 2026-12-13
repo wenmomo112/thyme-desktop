@@ -1,0 +1,39 @@
+#!/bin/sh
+export DISPLAY=:0
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+export XIM=fcitx
+export XIM_PROGRAM=fcitx5
+mkdir -p "$XDG_RUNTIME_DIR"
+
+pkill -x tint2 2>/dev/null
+xsetroot -solid "#0b0f14" 2>/dev/null
+
+openbox &
+sleep 1
+
+[ -f /usr/share/thyme/wall.png ] && feh --bg-fill /usr/share/thyme/wall.png 2>/dev/null
+
+# 输入法（拼音）
+fcitx5 -d --replace >/tmp/fcitx5.log 2>&1
+sleep 3
+
+# 底部面板
+tint2 &
+sleep 1
+
+# 主终端
+xfce4-terminal --disable-server --geometry=104x27+20+40 \
+      --font="DejaVu Sans Mono 11" \
+      --hide-menubar --command=/usr/local/bin/desktop-welcome &
+
+sleep 3
+fcitx5-remote -o >/dev/null 2>&1
+fcitx5-remote -s pinyin >/dev/null 2>&1
+
+
+wait

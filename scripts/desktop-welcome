@@ -1,0 +1,19 @@
+#!/bin/sh
+# 桌面欢迎面板：显示系统/网络状态，并留一个可用的 shell
+clear
+echo "=================================================="
+echo "  thyme · 主线 Linux 桌面（X11 + openbox）"
+echo "=================================================="
+echo " 内核   : $(uname -r)"
+echo " 机器   : $(uname -m)  内存 $(free -m | awk '/Mem:/{print $2}') MB"
+echo " 根文件 : $(df -h / | awk 'NR==2{print $2" 已用 "$3" 可用 "$4}')"
+echo ""
+echo " 无线   : $(iw dev wlan0 link 2>/dev/null | sed -n 's/^Connected to .* (on .*)/已连接/p' | head -1) $(iw dev wlan0 link 2>/dev/null | sed -n 's/\tSSID: //p' | head -1)"
+echo " 地址   : $(ip -4 -br addr show wlan0 2>/dev/null | awk '{print $3}')"
+echo " SSH    : ssh root@$(ip -4 -br addr show wlan0 2>/dev/null | awk -F/ '{print $1}' | awk '{print $3}')"
+echo ""
+echo " 命令   : wifi list | wifi connect <SSID> <密码> | wifi status"
+echo "           desktop status | desktop shot | desktop restart"
+echo "=================================================="
+echo ""
+exec sh
