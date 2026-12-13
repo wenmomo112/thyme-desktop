@@ -1,0 +1,98 @@
+#!/bin/sh
+# wifi —— 手机无线的调试/管理接口（wpa_cli 封装）
+IF=wlan0
+CLI=/usr/sbin/wpa_cli
+CTL_DIR=/run/wpa_supplicant
+
+usage() {
+  cat <<'EOT'
+用法: wifi <命令>
+  status            当前连接状态（SSID/信号/码率/BSSID）
+  list | scan       扫描周边，按信号从强到弱
+  connect <SSID> [密码] [--open]
+                    连接指定网络（无密码时加 --open）
+  disconnect        断开当前连接
+  saved             列出已保存网络(number/id)
+  forget <number>   删除已保存网络
+  ip                重新套用静态地址 192.168.1.91/24 + 默认路由 + DNS
+  reload            重启 wpa_supplicant（用 /etc/wpa_supplicant/wpa.conf）
+  raw <args...>     直接透传给 wpa_cli
+EOT
+}
+
+wait_ready() {
+  i=0
+  while [ $i -lt 20 ]; do
+    [ -S "$CTL_DIR/$IF" ] && return 0
+    i=$((i+1)); sleep 0.5
+  done
+  return 1
+}
+
+apply_ip() {
+  ip addr replace 192.168.1.91/24 dev $IF 2>/dev/null
+  ip route replace default via 192.168.1.1 dev $IF 2>/dev/null
+  printf 'nameserver 192.168.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
+  echo "IPv4: $(ip -4 -br addr show $IF | awk '{print $3}')  GW: 192.168.1.1"
+}
+
+wait_link() {
+  i=0
+  while [ $i -lt 30 ]; do
+    iw dev $IF link 2>/dev/null | grep -q '^Connected' && { echo "已连接: $(iw dev $IF link | sed -n 's/.*SSID: //p')"; return 0; }
+    i=$((i+1)); sleep 1
+  done
+  echo "连接超时（30s）"; return 1
+}
+
+case "$1" in
+  status|st)
+    wait_ready || { echo "wpa_supplicant 控制接口未就绪"; exit 1; }
+    $CLI -i $IF status
+    echo "--- 链路:"
+    iw dev $IF link 2>/dev/null | sed -n '1,6p'
+    ;;
+  list|scan)
+    wait_ready || { echo "控制接口未就绪"; exit 1; }
+    $CLI -i $IF scan >/dev/null 2>&1
+    sleep 5
+    $CLI -i $IF scan_results | awk -F'\t' 'NR>1 {printf "%-32s %6s dBm  sig=%s  %s\n", $5, $3, $4, $1}' | sort -k2 -n -r | head -20
+    ;;
+  connect|c)
+    SSID="$2"; PASS="$3"
+    if [ -z "$SSID" ]; then usage; exit 1; fi
+    wait_ready || { echo "控制接口未就绪"; exit 1; }
+    ID=$($CLI -i $IF add_network | tail -1)
+    echo "network id = $ID"
+    $CLI -i $IF set_network $ID ssid "\"$SSID\"" >/dev/null
+    if [ "$PASS" = "--open" ] || [ -z "$PASS" ]; then
+      $CLI -i $IF set_network $ID key_mgmt NONE >/dev/null
+    else
+      $CLI -i $IF set_network $ID psk "\"$PASS\"" >/dev/null
+    fi
+    $CLI -i $IF enable_network $ID >/dev/null
+    $CLI -i $IF select_network $ID >/dev/null
+    $CLI -i $IF save_config >/dev/null 2>&1
+    wait_link && apply_ip
+    ;;
+  disconnect|down)
+    wait_ready && $CLI -i $IF disconnect
+    ;;
+  saved)
+    wait_ready && $CLI -i $IF list_networks
+    ;;
+  forget)
+    [ -z "$2" ] && { usage; exit 1; }
+    wait_ready && $CLI -i $IF remove_network "$2" && $CLI -i $IF save_config >/dev/null
+    ;;
+  ip) apply_ip ;;
+  reload)
+    CONF=/etc/wpa_supplicant/wpa.conf
+    pkill -x wpa_supplicant 2>/dev/null; sleep 1
+    mkdir -p $CTL_DIR
+    wpa_supplicant -B -i $IF -D nl80211 -c $CONF -f /tmp/wpa.log
+    wait_link && apply_ip
+    ;;
+  raw) shift; $CLI -i $IF "$@" ;;
+  *) usage ;;
+esac

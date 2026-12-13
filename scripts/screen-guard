@@ -1,0 +1,34 @@
+#!/bin/sh
+# 只做两件事：背光归零 + DPMS off；内存、进程、容器全部保持运行
+BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
+LOG=/tmp/screen-guard.log
+[ -f /etc/thyme-screen.conf ] && . /etc/thyme-screen.conf
+TIMEOUT=${TIMEOUT:-180}
+BLANK_BRIGHTNESS=${BLANK_BRIGHTNESS:-0}
+MAXBR=2047
+[ -n "$BL" ] && [ -r "$BL/max_brightness" ] && MAXBR=$(cat "$BL/max_brightness")
+SAVED=$MAXBR
+[ -n "$BL" ] && [ -r "$BL/brightness" ] && SAVED=$(cat "$BL/brightness")
+[ "$SAVED" -gt 0 ] 2>/dev/null || SAVED=$MAXBR
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+off=0
+log "启动：timeout=${TIMEOUT}s backlight=$BL saved=$SAVED/$MAXBR"
+
+while : ; do
+	idle=$(DISPLAY=:0 xprintidle 2>/dev/null)
+	[ -z "$idle" ] && { sleep 2; continue; }
+	thr=$((TIMEOUT * 1000))
+	if [ "$off" -eq 0 ] && [ "$idle" -ge "$thr" ]; then
+		[ -n "$BL" ] && echo "$BLANK_BRIGHTNESS" > "$BL/brightness" 2>/dev/null
+		DISPLAY=:0 xset dpms force off >/dev/null 2>&1
+		off=1
+		log "息屏（空闲 ${idle}ms），背光→${BLANK_BRIGHTNESS}，DPMS off"
+	elif [ "$off" -eq 1 ] && [ "$idle" -lt "$thr" ]; then
+		DISPLAY=:0 xset dpms force on >/dev/null 2>&1
+		[ -n "$BL" ] && echo "$SAVED" > "$BL/brightness" 2>/dev/null
+		off=0
+		log "唤醒，背光→${SAVED}"
+	fi
+	sleep 1
+done
