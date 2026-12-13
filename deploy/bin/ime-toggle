@@ -1,0 +1,19 @@
+#!/bin/sh
+# ime-toggle —— 中/英一键切换（面板按钮与设置中心共用）
+# fcitx 状态：0 关闭 1 英文键盘 2 中文输入法
+export DISPLAY=:0
+
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+  for p in $(pgrep -x fcitx5); do
+    a=$(tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')
+    [ -n "$a" ] && export DBUS_SESSION_BUS_ADDRESS="$a" && break
+  done
+fi
+
+/usr/bin/fcitx5-remote -t >/dev/null 2>&1
+st=$(/usr/bin/fcitx5-remote 2>/dev/null | tail -1)
+case "$st" in
+  2) echo "中文" ;;
+  1) echo "英文" ;;
+  *) echo "输入法关闭" ;;
+esac

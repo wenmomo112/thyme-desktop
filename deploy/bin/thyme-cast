@@ -1,0 +1,84 @@
+#!/bin/sh
+# thyme-cast —— 手机屏幕投屏
+# 协议：RFB(VNC) + WebSocket 桥接（websockify），浏览器打开 noVNC 网页即可看到真机画面，
+#      触控可回操作手机（VNC 客户端输入会走 X11 合成到 :0）
+# 对照来源：本机 SnowLuma 那套远程桌面同样是 x11vnc(RFB)+websockify+noVNC，
+#          区别是它抓虚拟 xvfb 屏，这里直接抓真实 :0 屏
+export DISPLAY=:0
+
+CONF=/etc/thyme-cast.conf
+[ -f "$CONF" ] || cat > "$CONF" <<'EOF'
+# 改完重启投屏即可生效
+PORT_RFB=5901
+PORT_WEB=6080
+EOF
+. "$CONF"
+PORT_RFB=${PORT_RFB:-5901}
+PORT_WEB=${PORT_WEB:-6080}
+PW=/root/.thyme-cast.pass
+LOG=/tmp/thyme-cast.log
+
+is_up() {
+  pgrep -f "x11vnc -display :0 -rfbport $PORT_RFB" >/dev/null 2>&1 &&
+  pgrep -f "websockify.*$PORT_WEB.*127.0.0.1:$PORT_RFB" >/dev/null 2>&1
+}
+pin() { cat /root/.thyme-cast.pin 2>/dev/null; }
+
+ensure_pw() {
+  if [ ! -f "$PW" ]; then
+    P=$(python3 -c "import random;print(''.join(random.choice('234789') for _ in range(6)))")
+    echo "$P" > /root/.thyme-cast.pin
+    chmod 600 /root/.thyme-cast.pin
+    x11vnc -storepasswd "$P" "$PW" >/dev/null 2>&1
+    chmod 600 "$PW"
+  fi
+}
+
+dev_ip() {
+  A=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v '^127.0.0.1$' | head -1)
+  [ -z "$A" ] && A=$(hostname -I 2>/dev/null | awk '{print $1}')
+  echo "$A"
+}
+
+start() {
+  ensure_pw
+  touch /run/thyme-cast-active            # 告诉 screen-guard 别息屏
+  if ! pgrep -f "x11vnc -display :0 -rfbport $PORT_RFB" >/dev/null 2>&1; then
+    # -listen 127.0.0.1 而不是 -localhost：本系统 /etc/hosts 曾为空，localhost 只解析到 ::1，
+    # 绑 IPv6 会直接失败（could not obtain listening port）
+    setsid x11vnc -display :0 -rfbport "$PORT_RFB" -listen 127.0.0.1 -rfbauth "$PW" \
+      -forever -shared -repeat -noxrecord -nosel -nobell -nolookup \
+      -wait 20 -defer 20 -speeds lan >"$LOG" 2>&1 &
+    sleep 2
+  fi
+  if ! pgrep -f "websockify.*$PORT_WEB.*127.0.0.1:$PORT_RFB" >/dev/null 2>&1; then
+    setsid websockify --web /usr/share/novnc "$PORT_WEB" "127.0.0.1:$PORT_RFB" >>"$LOG" 2>&1 &
+    sleep 1
+  fi
+  U="http://$(dev_ip):$PORT_WEB/vnc.html?autoconnect=1&resize=scale&reconnect=1"
+  echo "投屏已开：$U"
+  echo "6 位密码：$(pin)"
+}
+
+stop() {
+  pkill -f "websockify.*$PORT_WEB.*127.0.0.1:$PORT_RFB" 2>/dev/null
+  pkill -f "x11vnc -display :0 -rfbport $PORT_RFB" 2>/dev/null
+  rm -f /run/thyme-cast-active
+  echo "投屏已关闭"
+}
+
+case "$1" in
+  start|on)  start ;;
+  stop|off)  stop ;;
+  restart)   stop; sleep 1; start ;;
+  toggle)    if is_up; then stop; else start; fi ;;
+  status)
+    if is_up; then
+      echo "投屏运行中：http://$(dev_ip):$PORT_WEB/vnc.html   密码 $(pin)"
+    else
+      echo "投屏未运行（thyme-cast start 开启）"
+    fi ;;
+  pin)   pin ;;
+  url)   echo "http://$(dev_ip):$PORT_WEB/vnc.html?autoconnect=1&resize=scale&reconnect=1" ;;
+  *) echo "用法: thyme-cast start|stop|toggle|status|pin|url"; exit 1 ;;
+esac

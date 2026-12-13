@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=文件
+Comment=文件管理器（Thunar）
+Exec=thunar
+Icon=/usr/share/thyme/icons/file.png
+Terminal=false
+Categories=Utility;FileManager;
+StartupNotify=false

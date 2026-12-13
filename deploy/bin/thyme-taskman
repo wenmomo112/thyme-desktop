@@ -1,0 +1,20 @@
+#!/bin/sh
+# thyme-taskman —— 打开 XFCE 任务管理器（进程列表 + CPU/内存/杀进程），撑到适合手指的大小
+export DISPLAY=:0
+# 已有实例先关掉，避免窗口叠窗（[x] 写法规避 pkill -f 匹配到自己）
+pkill -f '[x]fce4-taskmanager' 2>/dev/null
+sleep 1
+setsid xfce4-taskmanager >/tmp/taskman.log 2>&1 &
+i=0
+while [ $i -lt 12 ]; do
+  sleep 0.5
+  ID=$(xdotool search --class xfce4-taskmanager 2>/dev/null | tail -1)
+  [ -z "$ID" ] && ID=$(xdotool search --name 'Task Manager' 2>/dev/null | tail -1)
+  if [ -n "$ID" ]; then
+    xdotool windowsize "$ID" 1020 1560 2>/dev/null
+    xdotool windowmove "$ID" 30 300 2>/dev/null
+    xdotool windowactivate "$ID" 2>/dev/null
+    break
+  fi
+  i=$((i+1))
+done

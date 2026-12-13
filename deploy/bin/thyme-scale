@@ -1,0 +1,51 @@
+#!/bin/sh
+# thyme-scale —— 统一改界面字号/密度：XFCE(xsettings 字体+面板高度)、GTK、虚拟键盘、终端
+export DISPLAY=:0
+
+L="$1"
+[ -z "$L" ] && L=$(cat /etc/thyme-scale 2>/dev/null)
+[ -z "$L" ] && L=1
+
+case "$L" in
+  0) FS=12; TF=13; BF=15; KF=30; PH=84  ;;
+  1) FS=15; TF=16; BF=18; KF=36; PH=98  ;;
+  2) FS=18; TF=19; BF=22; KF=42; PH=112 ;;
+  3) FS=22; TF=24; BF=26; KF=48; PH=132 ;;
+  *) echo "用法: thyme-scale 0|1|2|3"; exit 1 ;;
+esac
+
+echo "$L" > /etc/thyme-scale
+echo "$KF" > /etc/thyme-kbd-font
+echo "DejaVu Sans Mono $FS" > /etc/thyme-term-font
+
+mkdir -p /root/.config/gtk-3.0
+cat > /root/.config/gtk-3.0/settings.ini <<EOF
+[Settings]
+gtk-font-name = DejaVu Sans $FS
+gtk-icon-theme-name = Adwaita
+gtk-theme-name = Adwaita
+gtk-application-prefer-dark-theme = true
+gtk-cursor-theme-size = 36
+EOF
+
+# XFCE 侧：字体 + 面板高度 + 时钟字号（实时生效，无需重启面板）
+if command -v xfconf-query >/dev/null 2>&1; then
+  xfconf-query -c xsettings -p /Gtk/FontName -s "DejaVu Sans $FS" 2>/dev/null
+  xfconf-query -c xsettings -p /Gtk/MonospaceFontName -s "DejaVu Sans Mono $FS" 2>/dev/null
+  xfconf-query -c xsettings -p /Gtk/TitlebarFontName -s "DejaVu Sans Bold $TF" 2>/dev/null
+  xfconf-query -c xfwm4 -p /general/title_font -s "DejaVu Sans Bold $TF" 2>/dev/null
+  xfconf-query -c xfce4-panel -p /panels/panel-1/size -s "$PH" 2>/dev/null
+  for ck in /plugins/plugin-17 /plugins/plugin-2; do
+    xfconf-query -c xfce4-panel -p $ck/digital-time-font -s "DejaVu Sans Bold $BF" 2>/dev/null
+    xfconf-query -c xfce4-panel -p $ck/digital-date-font -s "DejaVu Sans $TF" 2>/dev/null
+  done
+fi
+
+# 虚拟键盘已弹出则按新字号重开
+if pgrep -x xvkbd >/dev/null 2>&1; then
+  /usr/local/bin/kbd-toggle >/dev/null 2>&1
+  sleep 1
+  /usr/local/bin/kbd-toggle >/dev/null 2>&1
+fi
+
+echo "字号档位 $L：GTK ${FS}pt / 面板高 ${PH}px / 键盘 ${KF}px"

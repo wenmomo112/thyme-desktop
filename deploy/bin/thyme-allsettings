@@ -1,0 +1,17 @@
+#!/bin/sh
+# thyme-allsettings —— 打开 XFCE 设置管理器，并把它撑到适合手指操作的大小
+export DISPLAY=:0
+# 设置管理器是固定网格图标，字号太大会把标签截断；单进程缩一下 DPI
+GDK_DPI_SCALE=0.72 setsid xfce4-settings-manager >/tmp/allsettings.log 2>&1 &
+i=0
+while [ $i -lt 12 ]; do
+  sleep 0.5
+  ID=$(xdotool search --name '^Settings$' 2>/dev/null | head -1)
+  if [ -n "$ID" ]; then
+    xdotool windowsize "$ID" 1010 1500 2>/dev/null
+    xdotool windowmove "$ID" 35 330 2>/dev/null
+    xdotool windowactivate "$ID" 2>/dev/null
+    break
+  fi
+  i=$((i+1))
+done

@@ -1,0 +1,167 @@
+#!/bin/sh
+# thyme-powersave —— 省电：按 CPU 负载动态开关核心
+#
+#   空闲（屏幕熄灭 / 负载很低）  → 只留 cpu0 一个核心
+#   轻载                        → cpu0~1
+#   中载                        → cpu0~3
+#   重载                        → 8 核全开
+#
+# 只在 CPU 热插拔层面动手（/sys/devices/system/cpu/cpuN/online），
+# 不改调频策略（schedutil 自己会降频），也不冻进程。
+#
+# 用法：
+#   thyme-powersave start      后台守护（默认）
+#   thyme-powersave stop       停止并恢复全核
+#   thyme-powersave status     看当前档位/负载/在线核心
+#   thyme-powersave set 4      手动锁定 4 核（不受负载影响）
+#   thyme-powersave auto       回到自动模式
+#   thyme-powersave log        最近的决策记录
+
+CONF=/etc/thyme-powersave.conf
+[ -f "$CONF" ] && . "$CONF"
+
+IDLE_PCT=${IDLE_PCT:-15}     # 低于此值 → 1 核
+LIGHT_PCT=${LIGHT_PCT:-40}   # 低于此值 → 2 核
+MID_PCT=${MID_PCT:-70}       # 低于此值 → 4 核
+SAMPLE=${SAMPLE:-3}          # 采样间隔（秒）
+DWELL=${DWELL:-15}           # 两次变更之间至少间隔（秒）
+LOG=${LOG:-/var/log/thyme-powersave.log}
+PID=/run/thyme-powersave.pid
+MODE_FILE=/run/thyme-powersave.mode
+BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+# 读一次 /proc/stat 的累计值（只算 cpu 总行，含所有核）
+read_stat() {
+  set -- $(awk '/^cpu /{print $2,$3,$4,$5,$6,$7,$8}' /proc/stat)
+  BUSY=$(( $1 + $2 + $3 ))
+  IDLE=$(( $4 + $5 + $6 ))
+}
+
+busy_pct() {  # 两次采样之间的占用百分比
+  PB=$BUSY; PI=$IDLE
+  sleep "$SAMPLE"
+  read_stat
+  DT=$(( (BUSY - PB) + (IDLE - PI) ))
+  DB=$(( BUSY - PB ))
+  [ "$DT" -le 0 ] && { echo 0; return; }
+  echo $(( DB * 100 / DT ))
+}
+
+online_count() {
+  cat /sys/devices/system/cpu/online | awk -F- '{if($2=="")print 1; else print $2-$1+1}'
+}
+
+set_cores() {  # 只保留 cpu0..N-1
+  N=$1
+  [ "$N" -lt 1 ] && N=1
+  [ "$N" -gt 8 ] && N=8
+  for i in 7 6 5 4 3 2 1; do
+    if [ "$i" -ge "$N" ]; then
+      [ -r /sys/devices/system/cpu/cpu$i/online ] && echo 0 > /sys/devices/system/cpu/cpu$i/online 2>/dev/null
+    else
+      [ -r /sys/devices/system/cpu/cpu$i/online ] && echo 1 > /sys/devices/system/cpu/cpu$i/online 2>/dev/null
+    fi
+  done
+}
+
+screen_off() {  # 背光为 0 视为息屏（screen-guard 就是这么关屏的）
+  [ -z "$BL" ] && return 1
+  [ "$(cat $BL/brightness 2>/dev/null)" = "0" ]
+}
+
+case "$1" in
+  start)
+    if [ -f "$PID" ] && kill -0 "$(cat $PID)" 2>/dev/null; then
+      echo "已在运行 pid=$(cat $PID)"
+      exit 0
+    fi
+    setsid sh "$0" run >>"$LOG" 2>&1 </dev/null &
+    echo $! > "$PID"
+    echo "auto" > "$MODE_FILE"
+    log "启动守护 pid=$! idle<${IDLE_PCT}% light<${LIGHT_PCT}% mid<${MID_PCT}% 采样${SAMPLE}s"
+    echo "省电守护已启动（pid $(cat $PID)）"
+    ;;
+  run)
+    echo $$ > "$PID"
+    LAST_CHANGE=0
+    CUR=$(online_count)
+    HIT=0
+    while : ; do
+      # 手动模式：/run/thyme-powersave.mode 里写着数字就锁核
+      M=$(cat "$MODE_FILE" 2>/dev/null)
+      case "$M" in
+        [1-8])
+          if [ "$CUR" != "$M" ]; then set_cores "$M"; CUR=$M; log "手动锁定 ${M} 核"; fi
+          sleep "$SAMPLE"; continue ;;
+      esac
+
+      P=$(busy_pct)
+      NOW=$(date +%s)
+
+      if screen_off; then
+        TARGET=1
+      elif [ -f /run/thyme-cast-active ]; then
+        TARGET=4        # 投屏编码需要点算力，至少 4 核，免卡顿
+      elif [ "$P" -lt "$IDLE_PCT" ]; then
+        TARGET=1
+      elif [ "$P" -lt "$LIGHT_PCT" ]; then
+        TARGET=2
+      elif [ "$P" -lt "$MID_PCT" ]; then
+        TARGET=4
+      else
+        TARGET=8
+      fi
+
+      # 只有连续两次都指向同一档、且离上次变更超过 DWELL 才真的动核
+      if [ "$TARGET" != "$CUR" ]; then
+        if [ "$TARGET" = "$HIT_TARGET" ]; then
+          if [ $((NOW - LAST_CHANGE)) -ge "$DWELL" ]; then
+            set_cores "$TARGET"
+            log "负载 ${P}% → ${CUR}核 改为 ${TARGET}核"
+            CUR=$TARGET; LAST_CHANGE=$NOW
+          fi
+        else
+          HIT_TARGET=$TARGET
+        fi
+      else
+        HIT_TARGET=$TARGET
+      fi
+      sleep 1
+    done
+    ;;
+  stop)
+    if [ -f "$PID" ]; then kill "$(cat $PID)" 2>/dev/null; rm -f "$PID"; fi
+    echo auto > "$MODE_FILE"
+    set_cores 8
+    log "停止守护，恢复 8 核"
+    echo "已停止，恢复全核"
+    ;;
+  status)
+    echo "在线核心 : $(online_count)/8  （$(cat /sys/devices/system/cpu/online)）"
+    echo "平均负载 : $(cut -d' ' -f1-3 /proc/loadavg)"
+    echo "当前频率 : $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null | awk '{printf "%.2f GHz", $1/1000000}')  （策略 $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)）"
+    if [ -f "$PID" ] && kill -0 "$(cat $PID)" 2>/dev/null; then
+      echo "守护     : 运行中 pid=$(cat $PID)  模式=$(cat $MODE_FILE 2>/dev/null)"
+    else
+      echo "守护     : 未运行"
+    fi
+    echo "屏幕     : $(screen_off && echo "已息屏（会降到 1 核）" || echo "亮屏")"
+    ;;
+  set)
+    echo "${2:-1}" > "$MODE_FILE"
+    echo "锁定 ${2:-1} 核（守护不在跑就直接改）"
+    if [ ! -f "$PID" ] || ! kill -0 "$(cat $PID)" 2>/dev/null; then set_cores "${2:-1}"; fi
+    ;;
+  auto)
+    echo auto > "$MODE_FILE"
+    echo "回到自动模式"
+    ;;
+  log)
+    tail -30 "$LOG" 2>/dev/null || echo "还没有记录"
+    ;;
+  *)
+    sed -n '2,20p' "$0"
+    ;;
+esac

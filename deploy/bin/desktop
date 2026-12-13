@@ -1,0 +1,51 @@
+#!/bin/sh
+# desktop —— X + XFCE 会话总控（start|stop|restart|status）
+export DISPLAY=:0
+XR=/etc/X11/xorg.conf
+LOG=/tmp/desktop.log
+
+xup() { xprintidle >/dev/null 2>&1; }
+
+start() {
+  pkill -f "Xorg :0" >/dev/null 2>&1
+  pkill -f "desktop-session" >/dev/null 2>&1
+  sleep 1
+  chvt 1 2>/dev/null
+  nohup Xorg :0 -config "$XR" -logfile /tmp/xorg.log -noreset >/tmp/xorg.out 2>&1 &
+  i=0
+  while [ $i -lt 40 ]; do
+    i=$((i+1)); sleep 1
+    xup && break
+  done
+  if ! xup; then echo "X 未起来，见 /tmp/xorg.log"; return 1; fi
+  mkdir -p /tmp/runtime-root; chmod 700 /tmp/runtime-root
+  nohup dbus-run-session -- /usr/local/bin/desktop-session >"$LOG" 2>&1 &
+  sleep 2
+  echo "desktop started"
+}
+
+stop() {
+  pkill -f "desktop-session" >/dev/null 2>&1
+  pkill -x xfce4-panel; pkill -x xfwm4; pkill -x xfsettingsd
+  pkill -x fcitx5; pkill -f "x11vnc"; pkill -f websockify
+  pkill -f "screen-guard" >/dev/null 2>&1
+  sleep 1
+  pkill -f "Xorg :0" >/dev/null 2>&1
+  echo "desktop stopped"
+}
+
+status() {
+  pgrep -a Xorg
+  pgrep -a xfce4-panel
+  pgrep -a xfwm4
+  pgrep -a fcitx5
+  pgrep -af "thyme-cast|websockify|screen-guard"
+}
+
+case "$1" in
+  start)   start ;;
+  stop)    stop ;;
+  restart) stop; sleep 1; start ;;
+  status|"") status ;;
+  *) echo "用法: desktop start|stop|restart|status" ;;
+esac

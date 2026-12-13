@@ -1,0 +1,68 @@
+#!/bin/sh
+# thyme 桌面会话：Xorg :0 → xfwm4 + xfsettingsd + xfce4-panel（XFCE 完整组件），
+# 保留自研的旋转/字号/息屏/输入法入口
+export DISPLAY=:0
+# 系统界面语言：中文（翻译文件缺失时回落英文，不会乱码）
+export LANG=zh_CN.UTF-8
+export LANGUAGE=zh_CN:zh
+export LC_MESSAGES=zh_CN.UTF-8
+unset LC_ALL
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+export XIM=fcitx
+export XIM_PROGRAM=fcitx5
+# 深色主题（GTK3 内建 Adwaita 暗色变体）
+export GTK_THEME=Adwaita:dark
+export QT_QPA_PLATFORMTHEME=gtk3
+mkdir -p "$XDG_RUNTIME_DIR"
+mkdir -p /root/.config/xfce4/xfconf/xfce-perchannel-xml
+
+# 旧的非 XFCE 组件先清掉
+pkill -x tint2 2>/dev/null
+pkill -x openbox 2>/dev/null
+pkill -x xfce4-panel 2>/dev/null
+pkill -x xfwm4 2>/dev/null
+xsetroot -solid "#0b0f14" 2>/dev/null
+
+# 窗口管理器
+xfwm4 >/tmp/xfwm4.log 2>&1 &
+sleep 1
+
+# 恢复上次的屏幕方向（连同触摸矩阵）
+/usr/local/bin/thyme-orient >/dev/null 2>&1
+
+[ -f /usr/share/thyme/wall.png ] && feh --bg-fill /usr/share/thyme/wall.png 2>/dev/null
+
+# 设置守护（主题/字体/DPI/输入法模块都从这里下发）
+xfsettingsd >/tmp/xfsettingsd.log 2>&1 &
+sleep 1
+
+# 输入法（拼音）
+fcitx5 -d --replace >/tmp/fcitx5.log 2>&1
+sleep 2
+
+# 面板（launcher/时钟/电量）+ 电源管理（DPMS 已关，只显示电量）
+xfce4-panel >/tmp/xfce4-panel.log 2>&1 &
+xfce4-power-manager >/tmp/xfce4-power-manager.log 2>&1 &
+
+# 息屏保护（背光 + DPMS，不碰内存/CPU）
+pgrep -f screen-guard >/dev/null 2>&1 || setsid /usr/local/bin/screen-guard >/dev/null 2>&1 &
+
+# 投屏（VNC + noVNC）：默认开机可用，/etc/thyme-cast.conf 里 CAST_AUTOSTART=0 可关
+[ -x /usr/local/bin/thyme-cast ] && /usr/local/bin/thyme-cast start >/tmp/thyme-cast-boot.log 2>&1
+
+# 主终端（字号跟随 thyme-scale）
+if ! pgrep -f desktop-welcome >/dev/null 2>&1; then
+  TERMFONT=$(cat /etc/thyme-term-font 2>/dev/null || echo "DejaVu Sans Mono 15")
+  xfce4-terminal --disable-server --geometry=104x27+20+40 \
+        --font="$TERMFONT" \
+        --hide-menubar --command=/usr/local/bin/desktop-welcome &
+fi
+
+sleep 2
+fcitx5-remote -o >/dev/null 2>&1
+fcitx5-remote -s pinyin >/dev/null 2>&1
+
+wait

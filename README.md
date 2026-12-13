@@ -4,9 +4,14 @@
 
 设备：**Xiaomi Mi 10S（codename `thyme` / M2102J2SC / SM8250-AC，骁龙 870）**
 系统：**Linux 7.2.0-rc5-sm8250-modem + Ubuntu 26.04 rootfs（ext4，写在 userdata 分区）**
-桌面：**Xorg(modesetting) + openbox + tint2 + xfce4-terminal + fcitx5 拼音 + xvkbd**
+桌面：**Xorg(modesetting) + XFCE 4.18（xfwm4 / xfce4-panel / thunar / fcitx5 拼音）+ noVNC 投屏**
 
-![桌面](screenshots/f_a.jpg)
+![XFCE 桌面](screenshots/xfce-desktop.jpg)
+![设置中心](screenshots/xfce-settings.jpg)
+
+早期 openbox + tint2 版本（保留在 `scripts/` 里作历史）：
+
+![openbox 版](screenshots/f_a.jpg)
 ![带虚拟键盘](screenshots/f_b.jpg)
 ![拼音候选窗](screenshots/im-demo3-crop.jpg)
 
@@ -37,16 +42,18 @@ ABL → boot_a(thyme-menu.img, v1 header)
 
 `/usr/sbin/init` 里的 CDC-ACM gadget 是这套方案的生命线：手机插 USB 就是 `USB\VID_1D6B&PID_0104\THYMEDBG01` → Windows 上出现 **COM5**，`root@thyme:/#` 直接可用，不需要 adb。
 
-## 2. 桌面长什么样
+## 2. 桌面长什么样（当前 XFCE 版）
 
-- **面板**：tint2 底部 92px，`panel_items = LTC` —— 4 个自绘图标启动器（终端 / 键盘 / 文件 / 浏览器）+ 任务栏 + 时钟
-- **壁纸**：`feh --bg-fill` 铺 1080×2340 竖图
-- **终端**：`xfce4-terminal` 全屏欢迎面板（内核/内存/无线/地址/命令提示），退出即回 shell
-- **虚拟键盘**：`xvkbd` 贴底 1080×400，`-xrm` 把字体顶到 34px，面板「键」按钮一键开合
-- **输入法**：`fcitx5 + pinyin`，开机即 pinyin，候选窗字号 `Noto Sans CJK SC 18`
-- **窗口管理**：openbox，右键菜单自建（去掉缺失的 `debian-menu.xml` 依赖）
+- **窗口管理**：`xfwm4`，深色 `Adwaita:dark` 主题，标题栏随字号档位缩放
+- **面板**：`xfce4-panel` 底部 96px，8 个彩色圆角汉字启动器（终 / 键 / 文 / 置 / 英 / 投 / 网 / 全）+ 数字时钟；图标是自绘 PNG（`deploy/icons/a-*.png`），不依赖图标主题
+- **壁纸**：`feh --bg-fill /usr/share/thyme/wall.png` 铺 1080×2340 竖图
+- **终端**：`xfce4-terminal` 开机欢迎面板（内核/内存/无线/地址/命令提示），字号跟 `thyme-scale` 档位走
+- **输入法**：`fcitx5 + pinyin`，`fcitx5-remote -o` 开机即中文；候选窗字号 `Noto Sans CJK SC`
+- **设置中心**：`thyme-settings`（GTK3 纯触摸布局）——显示（亮度/90-60Hz/四向旋转）、网络、输入法、系统四页签
+- **投屏**：`thyme-cast` = `x11vnc` :5901（仅 127.0.0.1）+ `websockify` :6080 + noVNC，浏览器打开 `http://<ip>:6080/vnc.html` 即可看真机画面并反向操作
+- **息屏 / 电源键**：`screen-guard` 空闲 180s 背光归零 + DPMS off；`thyme-powerkey` 短按熄屏、长按弹电源菜单
 
-关键设计：整个桌面跑在一条 `dbus-run-session -- desktop-session` 里，这样 fcitx5、tint2、终端共享同一条 session bus，输入法切换才能被 GTK 应用感知。
+关键设计不变：整个桌面跑在一条 `dbus-run-session -- desktop-session` 里，fcitx5、面板、终端共享同一条 session bus，输入法切换才能被 GTK 应用感知。
 
 ## 3. 触控：从「模拟鼠标」到 1:1 绝对定位
 
@@ -118,19 +125,32 @@ udevadm info -n /dev/input/event3 | grep ID_INPUT_TOUCHSCREEN   # → 1
 ```
 thyme-desktop-project/
 ├── README.md                  # 本文件
+├── deploy/                    # ← 当前 XFCE 部署包（铺到任意新 rootfs 用这一套）
+│   ├── install-desktop.sh     #   一键安装：脚本/图标/桌面项/xfconf/xorg.conf/壁纸
+│   ├── fix-panel-locale.sh    #   面板 launcher 目录 + 中文 locale + 图标缓存
+│   ├── fix-panel-xml.py       #   把 xfce4-panel.xml 的 items 写回 thyme-*.desktop
+│   ├── make-icons.py          #   生成 8 枚彩色圆角汉字图标（Pillow）
+│   ├── thyme-boot.sh          #   开机钩子 9 段（udev 提前到 X 之前）
+│   ├── xorg.conf              #   modesetting + libinput 触摸，1080x2340
+│   ├── bin/                   #   23 个可执行：desktop / desktop-session / thyme-*
+│   ├── applications/          #   thyme-*.desktop
+│   ├── icons/                 #   原包图标 + a-*.png 彩色图标
+│   ├── xfconf/                #   5 份 xfce 配置（母本）
+│   └── assets/wall.jpg        #   壁纸
 ├── docs/
 │   ├── ARCHITECTURE.md        # 启动链、分区、init、gadget
+│   ├── DEPLOY-XFCE.md         # XFCE 部署手册 + 三个坑（localhost/locale/launcher）
 │   ├── INPUT-AND-TOUCH.md     # 触控排查全过程（含所有失败路径）
 │   ├── POWER-AND-SCREEN.md    # 息屏/背光/DPMS/无 RTC 校时
 │   └── GAPS.md                # 与成熟移动 Linux 的差距清单
-├── scripts/
+├── scripts/                   # 早期 openbox + tint2 版本（历史，仍可用）
 │   ├── desktop                # start/stop/restart/status/shot
-│   ├── desktop-session        # 会话总入口（openbox/tint2/终端/fcitx5/screen-guard）
+│   ├── desktop-session        # 旧会话入口（openbox/tint2/终端/fcitx5/screen-guard）
 │   ├── desktop-welcome        # 中文欢迎面板
 │   ├── kbd-toggle             # xvkbd 开合
 │   ├── wifi                   # wpa_cli 封装（status/list/connect/disconnect/ip）
 │   ├── thyme-svc              # 20s 巡检守护
-│   ├── thyme-boot.sh          # 开机钩子 8 段
+│   ├── thyme-boot.sh          # 旧开机钩子 8 段
 │   ├── screen-guard           # 息屏守护
 │   ├── xorg.conf              # 只有 Device/Monitor/Screen，输入交给 udev
 │   └── tint2rc                # 面板配置（tint2 17 新语法）
@@ -142,17 +162,25 @@ thyme-desktop-project/
 前提：已经能用 `flash boot_a` 刷入带 v1 header 的 `thyme-menu.img`，`userdata` 上是 ext4 rootfs。
 
 ```sh
-# 1) 装依赖
-apt-get install -y xserver-xorg-core xserver-xorg-video-modesetting openbox tint2 \
-  xfce4-terminal xvkbd feh fcitx5 fcitx5-chinese-addons fonts-wqy-zenhei udev
-# 2) 部署脚本
-install -m755 scripts/* /usr/local/bin/
-install -m644 scripts/xorg.conf /etc/X11/xorg.conf
-# 3) 开机钩子
-install -m755 scripts/thyme-boot.sh /etc/thyme-boot.sh
-# 4) 启动
-desktop start
+# 1) 装依赖（约 250MB 下载、800MB 落地）
+apt-get install -y --no-install-recommends \
+  xserver-xorg xinit x11-xserver-utils xserver-xorg-input-libinput \
+  xfce4-session xfwm4 xfce4-panel xfce4-settings xfce4-power-manager \
+  xfce4-notifyd xfce4-appfinder xfce4-terminal thunar thunar-volman tumbler \
+  fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 fcitx5-frontend-qt5 \
+  fonts-noto-cjk x11vnc websockify novnc feh imagemagick xprintidle xdotool xvkbd \
+  dbus udev chrony python3-gi gir1.2-gtk-3.0 locales
+# 2) 铺脚本/图标/配置/壁纸
+sh deploy/install-desktop.sh
+# 3) 中文 locale + 面板 launcher + 图标缓存
+sh deploy/fix-panel-locale.sh && python3 deploy/fix-panel-xml.py
+# 4) 开机钩子（udev 先于 X）
+install -m755 deploy/thyme-boot.sh /etc/thyme-boot.sh
+# 5) 启动 / 重启用这套
+desktop start      # 或 desktop restart
 ```
+
+投屏：`thyme-cast start` → 浏览器开 `http://<手机IP>:6080/vnc.html`，6 位密码见 `thyme-cast pin`。
 
 ## 8. 和成熟移动 Linux 的差距
 
@@ -165,7 +193,8 @@ desktop start
 | 音频 | 只有 Loopback 声卡，无真实 codec | 完整播放/录音 | 硬缺口，需补 ASoC 通路 |
 | 相机 | `/dev/video0/1` 存在，无用户态 | 完整相机栈 | 只有节点 |
 | 输入法 | fcitx5 拼音（GTK 生效） | 系统级全局 | XIM 缺失，纯 X 程序打不了中文 |
-| 桌面 | openbox + tint2 + 单终端为主 | 应用抽屉、通知、多任务 | 无通知守护、无窗口切换手势 |
+| 桌面 | XFCE 4.18（面板/文件管理/通知/设置中心）+ noVNC 投屏 | 应用抽屉、手势、多任务视图 | 缺手势与任务切换界面 |
+| 电池 | 无电池节点，面板电量插件为空 | 完整电源管理 | 内核侧电池驱动缺失 |
 | 管理 | shell 脚本 + 巡检守护 | systemd 单元、OTA | 无 systemd/OTA/权限模型 |
 | 安全 | 无锁屏，SSH 仅公钥 | 锁屏 + SELinux | 无锁屏 |
 
@@ -179,6 +208,10 @@ desktop start
 - `xinput test`(core) 看不到按钮事件，要看 `xinput test-xi2`
 - Ubuntu 的 fcitx5 没带 XIM 模块（`Cannot find libxim`），`xterm` 打不了中文，必须换 GTK 终端
 - 面板配置是 tint2 17 新语法：`background_color` + `background id` 块，旧的 `backgrounds/panel_background_id` 会报 invalid option
+- **`/etc/hosts` 是空的** → `localhost` 只解析到 `::1`，`x11vnc -localhost` 绑 IPv6 失败（`ListenOnTCPPort: Cannot assign requested address` → `Error: could not obtain listening port`），投屏永远起不来。写 `127.0.0.1 localhost` 三行，或干脆用 `-listen 127.0.0.1`
+- **没生成 `zh_CN.UTF-8` locale** → 终端/GTK 中文全是方块，日志只给一句 `Locale not supported by C library`。装 `locales` + `locale-gen zh_CN.UTF-8`
+- **`xfce4-panel` 的 launcher 目录缺失** → 8 个格子全变通用齿轮，而且面板会把 `items` 改写成自己生成的 `17971931181.desktop` 之类名字；必须先在 `~/.config/xfce4/panel/launcher-N/` 放好桌面项，再写 `items`
+- 新画的图标要放 `/usr/share/thyme/icons/` 并用**绝对路径**写进 `.desktop`，这样不依赖图标主题、不受 hicolor 尺寸目录影响
 
 ## 10. 许可
 

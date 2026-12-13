@@ -1,0 +1,744 @@
+#!/usr/bin/env python3
+# thyme-settings —— 手机上的图形设置中心（GTK3，纯触摸布局）
+# 覆盖：亮度/刷新率/旋转/字号、WiFi 扫描连接、输入法中英切换、系统信息与息屏超时
+
+import os, re, glob, subprocess, threading, time
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+DISPLAY = os.environ.get("DISPLAY", ":0")
+os.environ["DISPLAY"] = DISPLAY
+
+
+def session_env():
+    """把桌面会话的 DBUS 地址补进来，否则 fcitx5-remote / wpa_cli 都连不上"""
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    for pid in glob.glob("/proc/[0-9]*"):
+        try:
+            env = open(pid + "/environ", "rb").read().decode("utf-8", "ignore")
+        except Exception:
+            continue
+        for kv in env.split("\0"):
+            if kv.startswith("DBUS_SESSION_BUS_ADDRESS=") and "fcitx" in _cmdline(pid):
+                os.environ["DBUS_SESSION_BUS_ADDRESS"] = kv.split("=", 1)[1].strip()
+                return
+
+
+def _cmdline(pid):
+    try:
+        return open(pid + "/cmdline", "rb").read().decode("utf-8", "ignore")
+    except Exception:
+        return ""
+
+
+session_env()
+
+CSS = b"""
+* { font-family: "DejaVu Sans"; font-size: 22px; }
+window, notebook, scrolledwindow, viewport, .page, box { background-color: #0f141b; }
+notebook { border-width: 0; }
+notebook tab { background-color: #151d27; color: #9fb3c6; border-radius: 12px;
+               margin: 4px 3px; padding: 8px 10px; border: 1px solid #212d3b; }
+notebook tab:checked { background-color: #2f7fd0; color: #ffffff; border-color: #4f9de8; }
+.header { background-color: #141b24; padding: 10px 14px; }
+.title { font-size: 36px; font-weight: bold; color: #e8f1fa; }
+.sub { font-size: 17px; color: #8fa2b3; }
+.page { padding: 14px; }
+button { min-height: 88px; border-radius: 14px; background-image: none;
+         background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849; padding: 8px 12px; }
+button:hover { background-color: #24313f; }
+button.sel { background-color: #2f7fd0; border-color: #4f9de8; color: #ffffff; }
+button.warn { background-color: #3a2028; border-color: #5a2a33; color: #ffd6de; }
+button.go { background-color: #1f5c3a; border-color: #2c7a4e; color: #d6ffe6; }
+card { background-color: #151d27; border-radius: 16px; padding: 12px; }
+label.dim { color: #8fa2b3; font-size: 18px; }
+label.big { font-size: 31px; color: #ffffff; }
+label.val { color: #7fd1ff; font-size: 22px; }
+label.tab { font-size: 25px; padding: 6px 2px; }
+entry { min-height: 76px; font-size: 22px; background-color: #1b2531; color: #ffffff;
+        border-radius: 12px; border: 1px solid #2b3849; }
+list { background-color: transparent; }
+"""
+
+
+def run(cmd, timeout=20):
+    try:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
+    except subprocess.TimeoutExpired:
+        return 124, "超时"
+    except Exception as e:
+        return 1, str(e)
+
+
+# ---------------- 硬件读取 ----------------
+
+def backlight_dir():
+    dirs = sorted(glob.glob("/sys/class/backlight/*"))
+    return dirs[0] if dirs else ""
+
+
+def bl_max():
+    try:
+        return int(open(backlight_dir() + "/max_brightness").read().strip())
+    except Exception:
+        return 2047
+
+
+def bl_cur():
+    try:
+        return int(open(backlight_dir() + "/brightness").read().strip())
+    except Exception:
+        return bl_max()
+
+
+def bl_set(v):
+    try:
+        open(backlight_dir() + "/brightness", "w").write(str(int(v)))
+        open("/run/thyme-brightness", "w").write(str(int(v)))
+    except Exception as e:
+        return "亮度写入失败: %s" % e
+    return None
+
+
+def wifi_summary():
+    code, out = run("wifi status", timeout=8)
+    ssid = re.search(r"^ssid=(.*)$", out, re.M)
+    ip = re.search(r"^ip_address=(\S+)", out, re.M)
+    freq = re.search(r"^freq=(\d+)", out, re.M)
+    if not ssid:
+        return ("未连接", "点击「扫描」选择网络")
+    parts = []
+    if ip:
+        parts.append(ip.group(1))
+    if freq:
+        mhz = int(freq.group(1))
+        parts.append(("%d MHz" % mhz) + (" / 5G" if mhz > 3000 else " / 2.4G"))
+    return (ssid.group(1) or "(隐藏网络)", " · ".join(parts) or "已连接")
+
+
+def ime_state():
+    code, out = run("fcitx5-remote", timeout=6)
+    s = (out or "").strip().splitlines()
+    v = s[-1].strip() if s else ""
+    if v == "0":
+        return "输入法已关闭", "所有按键直接输入英文"
+    if v == "1":
+        return "英文（键盘布局）", "拼音未激活，点「中 / 英」可切换"
+    code2, name = run("fcitx5-remote -n", timeout=6)
+    nm = (name or "").strip()
+    return "中文输入法", (("当前引擎：" + nm) if nm else "点「中 / 英」可切回英文")
+
+
+def bat_capacity():
+    for p in glob.glob("/sys/class/power_supply/*/capacity"):
+        try:
+            return int(open(p).read().strip())
+        except Exception:
+            pass
+    return None
+
+
+def uptime_text():
+    try:
+        secs = int(float(open("/proc/uptime").read().split()[0]))
+        return "%d 小时 %d 分" % (secs // 3600, (secs % 3600) // 60)
+    except Exception:
+        return "?"
+
+
+def ip_text():
+    code, out = run("ip -4 -br addr show wlan0", timeout=6)
+    m = re.search(r"inet (\S+)", out)
+    return m.group(1) if m else "无 IPv4"
+
+
+def disk_text():
+    code, out = run("df -h / | tail -1", timeout=6)
+    parts = out.split()
+    if len(parts) >= 4:
+        return "已用 %s / 共 %s（剩余 %s）" % (parts[2], parts[1], parts[3])
+    return out
+
+
+def containers_text():
+    code, out = run("docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null", timeout=12)
+    lines = [l for l in out.splitlines() if l.strip()]
+    if not lines:
+        return "无运行中的容器"
+    return "、".join(l.split()[0] for l in lines)
+
+
+# ---------------- 小组件 ----------------
+
+def card(child=None):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    ctx = box.get_style_context()
+    ctx.add_class("card")
+    if child:
+        box.pack_start(child, False, False, 0)
+    return box
+
+
+def row(label_text, value_widget=None, sub=None):
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    lab = Gtk.Label(label=label_text, xalign=0)
+    lab.get_style_context().add_class("big")
+    left.pack_start(lab, False, False, 0)
+    if sub:
+        s = Gtk.Label(label=sub, xalign=0)
+        s.get_style_context().add_class("dim")
+        left.pack_start(s, False, False, 0)
+    box.pack_start(left, True, True, 0)
+    if value_widget is not None:
+        box.pack_start(value_widget, False, False, 0)
+    return box
+
+
+def big_button(text, on_click, style=None, width=None):
+    b = Gtk.Button(label=text)
+    if style:
+        b.get_style_context().add_class(style)
+    if width:
+        b.set_size_request(width, -1)
+    b.connect("clicked", on_click)
+    return b
+
+
+def hbox(spacing=10):
+    return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
+
+
+def vbox(spacing=12):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+
+
+class Settings(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_decorated(False)
+        self.set_default_size(1052, 1520)
+        self.move(14, 30)
+        self.set_title("设置")
+        self.set_keep_above(True)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        root = vbox(0)
+        self.add(root)
+
+        # 顶部标题条
+        head = hbox(10)
+        head.get_style_context().add_class("header")
+        t = Gtk.Label(label="设置", xalign=0)
+        t.get_style_context().add_class("title")
+        head.pack_start(t, True, True, 0)
+        close = big_button("✕", lambda *_: self.close(), style="warn", width=110)
+        head.pack_start(close, False, False, 0)
+        root.pack_start(head, False, False, 0)
+
+        nb = Gtk.Notebook()
+        nb.set_tab_pos(Gtk.PositionType.TOP)
+        for name, page in (("显示", self.page_display()),
+                           ("网络", self.page_network()),
+                           ("输入法", self.page_ime()),
+                           ("系统", self.page_system())):
+            lab = Gtk.Label(label=name)
+            lab.get_style_context().add_class("tab")
+            nb.append_page(page, lab)
+        root.pack_start(nb, True, True, 0)
+        self.nb = nb
+
+        self.load_state()
+        GLib.timeout_add_seconds(4, self.tick)
+        self.connect("destroy", Gtk.main_quit)
+
+    # ---------- 显示 ----------
+    def page_display(self):
+        wrap = Gtk.ScrolledWindow()
+        wrap.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        box = vbox(14)
+        box.get_style_context().add_class("page")
+        wrap.add(box)
+
+        # 亮度
+        self.bl_max = bl_max()
+        bcard = card()
+        self.bl_val = Gtk.Label(label="", xalign=0)
+        self.bl_val.get_style_context().add_class("val")
+        bcard.pack_start(row("屏幕亮度", self.bl_val), False, False, 0)
+        self.scale_bl = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, self.bl_max, 1)
+        self.scale_bl.set_value(bl_cur())
+        self.scale_bl.set_draw_value(False)
+        self.scale_bl.set_size_request(-1, 90)
+        self.scale_bl.connect("value-changed", self.on_brightness)
+        self.bl_applied = 0
+        bcard.pack_start(self.scale_bl, False, False, 0)
+        quick = hbox(10)
+        for pct in (30, 60, 100):
+            quick.pack_start(big_button("%d%%" % pct,
+                                        lambda b, p=pct: self.scale_bl.set_value(self.bl_max * p // 100)),
+                             True, True, 0)
+        bcard.pack_start(quick, False, False, 0)
+        box.pack_start(bcard, False, False, 0)
+
+        # 刷新率
+        rcard = card()
+        self.rr_val = Gtk.Label(label="", xalign=0)
+        self.rr_val.get_style_context().add_class("val")
+        rcard.pack_start(row("刷新率", self.rr_val, "90Hz 更顺滑，60Hz 更省电"), False, False, 0)
+        rbox = hbox(10)
+        self.btn_90 = big_button("90 Hz", lambda *_: self.set_mode(90))
+        self.btn_60 = big_button("60 Hz", lambda *_: self.set_mode(60))
+        rbox.pack_start(self.btn_90, True, True, 0)
+        rbox.pack_start(self.btn_60, True, True, 0)
+        rcard.pack_start(rbox, False, False, 0)
+        box.pack_start(rcard, False, False, 0)
+
+        # 旋转
+        ocard = card()
+        self.ori_val = Gtk.Label(label="", xalign=0)
+        self.ori_val.get_style_context().add_class("val")
+        ocard.pack_start(row("屏幕方向", self.ori_val, "旋转会同时校正触摸坐标"), False, False, 0)
+        grid = Gtk.Grid(row_spacing=10, column_spacing=10)
+        dirs = (("正常", "normal"), ("左转 90°", "left"), ("右转 90°", "right"), ("倒置 180°", "inverted"))
+        for i, (txt, key) in enumerate(dirs):
+            b = big_button(txt, lambda _b, k=key: self.set_orient(k))
+            grid.attach(b, i % 2, i // 2, 1, 1)
+        ocard.pack_start(grid, False, False, 0)
+        box.pack_start(ocard, False, False, 0)
+
+        # 字号与密度
+        fcard = card()
+        self.scale_val = Gtk.Label(label="", xalign=0)
+        self.scale_val.get_style_context().add_class("val")
+        fcard.pack_start(row("界面字号 / 密度", self.scale_val, "改完需要重启桌面会话"), False, False, 0)
+        fbox = hbox(10)
+        for lvl, txt in (("0", "小"), ("1", "标准"), ("2", "大"), ("3", "超大")):
+            fbox.pack_start(big_button(txt, lambda _b, l=lvl: self.set_ui_scale(l)), True, True, 0)
+        fcard.pack_start(fbox, False, False, 0)
+        box.pack_start(fcard, False, False, 0)
+
+        restart = big_button("应用并重启桌面会话", lambda *_: self.restart_desktop(), style="go")
+        box.pack_start(restart, False, False, 0)
+        return wrap
+
+    def on_brightness(self, scale):
+        v = int(scale.get_value())
+        self.bl_val.set_text("%d / %d" % (v, self.bl_max))
+        now = time.time()
+        if now - self.bl_applied < 0.15:
+            return
+        self.bl_applied = now
+        err = bl_set(v)
+        if err:
+            self.bl_val.set_text(err)
+
+    def set_mode(self, hz):
+        if hz == 90:
+            run("xrandr --output DSI-1 --mode 1080x2340 --rate 90")
+        else:
+            run("xrandr --output DSI-1 --mode 1080x2340 --rate 60")
+        self.load_state()
+
+    def set_orient(self, key):
+        code, out = run("/usr/local/bin/thyme-orient %s" % key, timeout=15)
+        if code != 0:
+            self.toast("旋转失败：%s" % out)
+        self.load_state()
+
+    def set_ui_scale(self, lvl):
+        run("/usr/local/bin/thyme-scale %s" % lvl)
+        self.toast("字号已设为 %s，重启桌面后全部生效" % {"0": "小", "1": "标准", "2": "大", "3": "超大"}[lvl])
+        self.load_state()
+
+    # ---------- 网络 ----------
+    def page_network(self):
+        wrap = Gtk.ScrolledWindow()
+        wrap.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        box = vbox(14)
+        box.get_style_context().add_class("page")
+        wrap.add(box)
+
+        scard = card()
+        self.wifi_ssid = Gtk.Label(label="", xalign=0)
+        self.wifi_ssid.get_style_context().add_class("big")
+        self.wifi_sub = Gtk.Label(label="", xalign=0)
+        self.wifi_sub.get_style_context().add_class("dim")
+        scard.pack_start(self.wifi_ssid, False, False, 0)
+        scard.pack_start(self.wifi_sub, False, False, 0)
+        btns = hbox(10)
+        self.btn_scan = big_button("扫描周边网络", lambda *_: self.scan_wifi())
+        self.btn_scan.get_style_context().add_class("go")
+        btns.pack_start(self.btn_scan, True, True, 0)
+        btns.pack_start(big_button("断开", lambda *_: self.wifi_action("disconnect")), True, True, 0)
+        btns.pack_start(big_button("套用静态 IP", lambda *_: self.wifi_action("ip")), True, True, 0)
+        scard.pack_start(btns, False, False, 0)
+        box.pack_start(scard, False, False, 0)
+
+        self.net_hint = Gtk.Label(label="点网络名即可连接；需要密码时会自动弹出键盘", xalign=0)
+        self.net_hint.get_style_context().add_class("dim")
+        box.pack_start(self.net_hint, False, False, 0)
+
+        self.net_list = Gtk.ListBox()
+        self.net_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.net_list.connect("row-activated", self.on_net_row)
+        box.pack_start(self.net_list, False, False, 0)
+
+        self.saved_card = card()
+        saved_title = Gtk.Label(label="已保存网络", xalign=0)
+        saved_title.get_style_context().add_class("big")
+        self.saved_card.pack_start(saved_title, False, False, 0)
+        self.saved_box = vbox(8)
+        self.saved_card.pack_start(self.saved_box, False, False, 0)
+        box.pack_start(self.saved_card, False, False, 0)
+        return wrap
+
+    def scan_wifi(self):
+        self.net_hint.set_text("扫描中…（约 6 秒）")
+        for child in self.net_list.get_children():
+            self.net_list.remove(child)
+
+        def work():
+            code, out = run("wifi list", timeout=25)
+            GLib.idle_add(self.fill_nets, out)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def fill_nets(self, out):
+        rows = 0
+        for line in out.splitlines():
+            m = re.match(r"^(.*?)\s+(-?\d+)\s+dBm\s+sig=(\S*)\s+(\S+)", line)
+            if not m:
+                continue
+            ssid, dbm, flags, bssid = m.group(1).strip(), int(m.group(2)), m.group(3), m.group(4)
+            if not ssid:
+                continue
+            bars = "▮" * max(1, min(4, (dbm + 100) // 12))
+            r = Gtk.ListBoxRow()
+            hb = hbox(12)
+            hb.set_border_width(12)
+            lab = Gtk.Label(label="%s\n%s" % (ssid, "加密" if "[WPA" in flags else "开放"), xalign=0)
+            lab.get_style_context().add_class("big")
+            hb.pack_start(lab, True, True, 0)
+            sig = Gtk.Label(label="%s %d dBm" % (bars, dbm), xalign=1)
+            sig.get_style_context().add_class("val")
+            hb.pack_start(sig, False, False, 0)
+            r.add(hb)
+            r.ssid = ssid
+            r.flags = flags
+            self.net_list.add(r)
+            rows += 1
+        self.net_list.show_all()
+        self.net_hint.set_text("找到 %d 个网络" % rows if rows else "没扫到网络，确认 wlan0 已启用后重试")
+
+    def on_net_row(self, _lb, row):
+        ssid = getattr(row, "ssid", None)
+        if not ssid:
+            return
+        secure = "[WPA" in getattr(row, "flags", "")
+        if secure:
+            self.ask_password(ssid)
+        else:
+            self.connect_wifi(ssid, "--open")
+
+    def ask_password(self, ssid):
+        dlg = Gtk.Dialog(title="连接 %s" % ssid, transient_for=self, flags=0)
+        dlg.set_decorated(True)
+        dlg.set_default_size(1000, 420)
+        dlg.add_button("取消", Gtk.ResponseType.CANCEL)
+        ok = dlg.add_button("连接", Gtk.ResponseType.OK)
+        ok.get_style_context().add_class("go")
+        box = dlg.get_content_area()
+        box.set_spacing(14)
+        box.set_border_width(20)
+        lab = Gtk.Label(label="输入 Wi-Fi 密码", xalign=0)
+        lab.get_style_context().add_class("big")
+        box.pack_start(lab, False, False, 0)
+        ent = Gtk.Entry()
+        ent.set_visibility(False)
+        ent.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+        ent.set_placeholder_text("密码")
+        ent.connect("focus-in-event", lambda *_: self.ensure_kbd())
+        box.pack_start(ent, False, False, 0)
+        hint = Gtk.Label(label="点输入框会弹出屏幕键盘", xalign=0)
+        hint.get_style_context().add_class("dim")
+        box.pack_start(hint, False, False, 0)
+        dlg.show_all()
+        resp = dlg.run()
+        pwd = ent.get_text()
+        dlg.destroy()
+        self.close_kbd()
+        if resp == Gtk.ResponseType.OK and pwd:
+            self.connect_wifi(ssid, pwd)
+        elif resp == Gtk.ResponseType.OK:
+            self.toast("密码为空，已取消")
+
+    def connect_wifi(self, ssid, pwd):
+        self.net_hint.set_text("正在连接 %s…" % ssid)
+
+        def work():
+            q = ssid.replace("'", "'\\''")
+            p = pwd.replace("'", "'\\''")
+            code, out = run("wifi connect '%s' '%s'" % (q, p), timeout=45)
+            GLib.idle_add(self.after_connect, ssid, code, out)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def after_connect(self, ssid, code, out):
+        ok = "已连接" in out
+        self.net_hint.set_text(("已连接 " + ssid) if ok else ("连接失败：%s" % out.splitlines()[-1][:80] if out else "连接失败"))
+        self.load_state()
+
+    def wifi_action(self, what):
+        code, out = run("wifi %s" % what, timeout=20)
+        self.net_hint.set_text(out.splitlines()[0] if out else what)
+        self.load_state()
+
+    def fill_saved(self):
+        for c in self.saved_box.get_children():
+            self.saved_box.remove(c)
+        code, out = run("wifi saved", timeout=10)
+        rows = [l for l in out.splitlines() if re.match(r"^\d+\t", l)]
+        if not rows:
+            l = Gtk.Label(label="还没有保存的网络", xalign=0)
+            l.get_style_context().add_class("dim")
+            self.saved_box.pack_start(l, False, False, 0)
+        for l in rows:
+            f = l.split("\t")
+            nid, ssid = f[0], (f[1] if len(f) > 1 else "?")
+            hb = hbox(10)
+            lab = Gtk.Label(label=ssid, xalign=0)
+            hb.pack_start(lab, True, True, 0)
+            b = big_button("忘记", lambda _b, n=nid: (run("wifi forget %s" % n), self.fill_saved()))
+            b.get_style_context().add_class("warn")
+            b.set_size_request(120, -1)
+            hb.pack_start(b, False, False, 0)
+            self.saved_box.pack_start(hb, False, False, 0)
+        self.saved_box.show_all()
+
+    # ---------- 输入法 ----------
+    def page_ime(self):
+        wrap = Gtk.ScrolledWindow()
+        wrap.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        box = vbox(14)
+        box.get_style_context().add_class("page")
+        wrap.add(box)
+
+        icard = card()
+        self.ime_big = Gtk.Label(label="", xalign=0)
+        self.ime_big.get_style_context().add_class("big")
+        self.ime_sub = Gtk.Label(label="", xalign=0)
+        self.ime_sub.get_style_context().add_class("dim")
+        icard.pack_start(self.ime_big, False, False, 0)
+        icard.pack_start(self.ime_sub, False, False, 0)
+        self.ime_btn = big_button("中 / 英", lambda *_: self.toggle_ime(), style="go")
+        self.ime_btn.set_size_request(-1, 120)
+        icard.pack_start(self.ime_btn, False, False, 0)
+        grid = Gtk.Grid(row_spacing=10, column_spacing=10)
+        grid.attach(big_button("切到拼音", lambda *_: self.ime_cmd("pinyin")), 0, 0, 1, 1)
+        grid.attach(big_button("切到英文", lambda *_: self.ime_cmd("english")), 1, 0, 1, 1)
+        grid.attach(big_button("关闭输入法", lambda *_: self.ime_cmd("off")), 0, 1, 1, 1)
+        grid.attach(big_button("重载配置", lambda *_: self.ime_cmd("reload")), 1, 1, 1, 1)
+        icard.pack_start(grid, False, False, 0)
+        box.pack_start(icard, False, False, 0)
+
+        tcard = card()
+        tip = Gtk.Label(label="键盘弹出的情况下，面板上的「中/英」图标与这里的按钮效果相同；"
+                             "输入中文时先点「切到拼音」，只想打英文时点「切到英文」或按一下中/英。", xalign=0)
+        tip.set_line_wrap(True)
+        tip.get_style_context().add_class("dim")
+        tcard.pack_start(tip, False, False, 0)
+        box.pack_start(tcard, False, False, 0)
+        return wrap
+
+    def toggle_ime(self):
+        run("fcitx5-remote -t")
+        self.load_state()
+
+    def ime_cmd(self, what):
+        cmd = {"pinyin": "fcitx5-remote -o; fcitx5-remote -s pinyin",
+               "english": "fcitx5-remote -c",
+               "off": "fcitx5-remote -c",
+               "reload": "fcitx5-remote -r"}[what]
+        code, out = run(cmd, timeout=10)
+        self.load_state()
+        if code != 0:
+            self.toast("输入法命令失败：%s" % out[:80])
+
+    # ---------- 系统 ----------
+    def page_system(self):
+        wrap = Gtk.ScrolledWindow()
+        wrap.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        box = vbox(14)
+        box.get_style_context().add_class("page")
+        wrap.add(box)
+
+        self.sys_card = card()
+        self.sys_labels = {}
+        for key, title in (("bat", "电量"), ("up", "运行时长"), ("ip", "Wi-Fi 地址"),
+                           ("disk", "存储"), ("cpu", "负载 / 容器"), ("ker", "内核")):
+            lv = Gtk.Label(label="…", xalign=1)
+            lv.get_style_context().add_class("val")
+            self.sys_card.pack_start(row(title, lv), False, False, 0)
+            self.sys_labels[key] = lv
+        box.pack_start(self.sys_card, False, False, 0)
+
+        # 息屏
+        pcard = card()
+        self.sleep_val = Gtk.Label(label="", xalign=0)
+        self.sleep_val.get_style_context().add_class("val")
+        pcard.pack_start(row("息屏超时", self.sleep_val, "只关背光和 DPMS，内存与 CPU 不停"), False, False, 0)
+        self.sleep_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 600, 30)
+        self.sleep_scale.set_draw_value(False)
+        self.sleep_scale.set_size_request(-1, 80)
+        pcard.pack_start(self.sleep_scale, False, False, 0)
+        hb = hbox(10)
+        hb.pack_start(big_button("保存并重启守护", lambda *_: self.save_sleep()), True, True, 0)
+        hb.pack_start(big_button("立即息屏测试", lambda *_: self.test_blank()), True, True, 0)
+        pcard.pack_start(hb, False, False, 0)
+        box.pack_start(pcard, False, False, 0)
+
+        # 应用
+        acard = card()
+        at = Gtk.Label(label="应用", xalign=0)
+        at.get_style_context().add_class("big")
+        acard.pack_start(at, False, False, 0)
+        apps = Gtk.Grid(row_spacing=10, column_spacing=10)
+        apps.attach(big_button("文件", lambda *_: self.launch("thyme-files")), 0, 0, 1, 1)
+        apps.attach(big_button("终端", lambda *_: self.launch("xfce4-terminal --disable-server")), 1, 0, 1, 1)
+        apps.attach(big_button("键盘", lambda *_: self.toggle_kbd()), 0, 1, 1, 1)
+        apps.attach(big_button("浏览器", lambda *_: self.launch("netsurf-gtk")), 1, 1, 1, 1)
+        acard.pack_start(apps, False, False, 0)
+        box.pack_start(acard, False, False, 0)
+
+        dcard = card()
+        dt = Gtk.Label(label="桌面会话", xalign=0)
+        dt.get_style_context().add_class("big")
+        dcard.pack_start(dt, False, False, 0)
+        dcard.pack_start(big_button("重启桌面（保留容器与网络）",
+                                    lambda *_: self.restart_desktop(), style="warn"), False, False, 0)
+        box.pack_start(dcard, False, False, 0)
+        return wrap
+
+    def save_sleep(self):
+        secs = int(self.sleep_scale.get_value())
+        with open("/etc/thyme-screen.conf", "w") as f:
+            f.write("TIMEOUT=%d\nBLANK_BRIGHTNESS=0\n" % secs)
+        run("pkill -f screen-guard; sleep 1; DISPLAY=:0 setsid /usr/local/bin/screen-guard >/dev/null 2>&1 &")
+        self.toast("息屏超时设为 %d 秒，守护已重启" % secs)
+        self.load_state()
+
+    def test_blank(self):
+        run("DISPLAY=:0 xset dpms force off; sleep 3; DISPLAY=:0 xset dpms force on")
+        self.toast("已做一次息屏/唤醒")
+
+    def launch(self, cmd):
+        subprocess.Popen(cmd, shell=True, env=dict(os.environ, DISPLAY=DISPLAY))
+
+    def toggle_kbd(self):
+        run("/usr/local/bin/kbd-toggle")
+        self.toast("键盘已切换")
+
+    def restart_desktop(self):
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                text="重启桌面会话？\n容器、SSH、WiFi 不会受影响。",
+                                buttons=Gtk.ButtonsType.OK_CANCEL)
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.OK:
+            run("nohup /usr/local/bin/desktop restart >/tmp/desktop-restart.log 2>&1 &")
+            GLib.timeout_add_seconds(8, lambda: (self.close(), False)[1])
+
+    # ---------- 状态刷新 ----------
+    def load_state(self):
+        # 显示
+        self.scale_bl.set_value(bl_cur())
+        self.bl_val.set_text("%d / %d" % (bl_cur(), self.bl_max))
+        code, out = run("xrandr | grep -A1 'DSI-1 connected' | tail -1", timeout=8)
+        cur = "90Hz" if "90.00*" in out else ("60Hz" if "60.00*" in out else "?")
+        self.rr_val.set_text(cur)
+        for b, hz in ((self.btn_90, "90"), (self.btn_60, "60")):
+            ctx = b.get_style_context()
+            (ctx.add_class if cur.startswith(hz) else ctx.remove_class)("sel")
+        ori_file = "/etc/thyme-orient"
+        cur_ori = "normal"
+        try:
+            cur_ori = open(ori_file).read().strip() or "normal"
+        except Exception:
+            pass
+        self.ori_val.set_text({"normal": "正常竖屏", "left": "左转 90°", "right": "右转 90°", "inverted": "倒置 180°"}.get(cur_ori, cur_ori))
+        try:
+            lvl = open("/etc/thyme-scale").read().strip() or "1"
+        except Exception:
+            lvl = "1"
+        self.scale_val.set_text({"0": "小", "1": "标准", "2": "大", "3": "超大"}.get(lvl, lvl))
+        # 网络
+        ssid, sub = wifi_summary()
+        self.wifi_ssid.set_text(ssid)
+        self.wifi_sub.set_text(sub)
+        # 输入法
+        a, b2 = ime_state()
+        self.ime_big.set_text(a)
+        self.ime_sub.set_text(b2)
+        # 系统
+        cap = bat_capacity()
+        self.sys_labels["bat"].set_text(("%d%%" % cap) if cap is not None else "?")
+        self.sys_labels["up"].set_text(uptime_text())
+        self.sys_labels["ip"].set_text(ip_text())
+        self.sys_labels["disk"].set_text(disk_text())
+        self.sys_labels["ker"].set_text(run("uname -r", timeout=5)[1])
+        try:
+            secs = int(re.search(r"TIMEOUT=(\d+)", open("/etc/thyme-screen.conf").read()).group(1))
+        except Exception:
+            secs = 180
+        self.sleep_scale.set_value(secs)
+        self.sleep_val.set_text("%d 秒" % secs)
+
+    def tick(self):
+        idx = self.nb.get_current_page()
+        if idx == 1:
+            self.fill_saved()
+        ssid, sub = wifi_summary()
+        self.wifi_ssid.set_text(ssid)
+        self.wifi_sub.set_text(sub)
+        a, b2 = ime_state()
+        self.ime_big.set_text(a)
+        self.ime_sub.set_text(b2)
+        if idx == 3:
+            self.sys_labels["bat"].set_text(("%d%%" % bat_capacity()) if bat_capacity() is not None else "?")
+            self.sys_labels["disk"].set_text(disk_text())
+            self.sys_labels["cpu"].set_text(containers_text())
+        return True
+
+    # ---------- 小工具 ----------
+    def ensure_kbd(self):
+        if subprocess.run("pgrep -x xvkbd >/dev/null", shell=True).returncode != 0:
+            run("/usr/local/bin/kbd-toggle")
+
+    def close_kbd(self):
+        if subprocess.run("pgrep -x xvkbd >/dev/null", shell=True).returncode == 0:
+            run("/usr/local/bin/kbd-toggle")
+
+    def toast(self, msg):
+        self.net_hint.set_text(msg) if hasattr(self, "net_hint") else None
+        print(msg)
+
+
+def main():
+    w = Settings()
+    w.show_all()
+    # 只做一屏一屏的展示，不需要窗口管理器的装饰
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

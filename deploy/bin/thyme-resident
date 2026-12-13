@@ -1,0 +1,62 @@
+#!/bin/sh
+# thyme-resident —— 管理"熄屏后不被清理"的常驻任务名单
+#   thyme-resident list            当前图形任务 + 是否常驻（* = 常驻）
+#   thyme-resident add  名字       加入常驻（可写多个，支持通配，如  qq* ）
+#   thyme-resident del  名字       移出常驻
+#   thyme-resident clear           清空用户名单
+#   thyme-resident dry             干跑：列出"下次熄屏会被清理的"
+CONF=/etc/thyme-resident.conf
+
+graph() {
+	for d in /proc/[0-9]*; do
+		pid=${d#/proc/}
+		[ -r "$d/environ" ] || continue
+		cat "$d/environ" 2>/dev/null | tr '\0' '\n' | grep -qx 'DISPLAY=:0' || continue
+		cmd=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)
+		[ -z "$cmd" ] && continue
+		base=${cmd%% *}; base=${base##*/}
+		echo "$pid $base $cmd"
+	done
+}
+
+keepcheck() {
+	[ -r "$CONF" ] || return 1
+	while IFS= read -r pat; do
+		case "$pat" in ''|'#'*) continue ;; esac
+		case "$1" in $pat) return 0 ;; esac
+	done < "$CONF"
+	return 1
+}
+
+case "$1" in
+list)
+	printf '%-7s %-3s %s\n' PID 常驻 进程
+	graph | sort -n | while read -r pid base cmd; do
+		m=" "; keepcheck "$base" && m="*"
+		printf '%-7s %-3s %s\n' "$pid" "$m" "$cmd"
+	done
+	echo
+	echo "常驻名单（$CONF）："
+	[ -r "$CONF" ] && grep -v '^[[:space:]]*$' "$CONF" || echo "  （空）"
+	echo "提示：thyme-resident add 名字 → 熄屏后不被清理"
+	;;
+add)
+	shift
+	[ $# -ge 1 ] || { echo "用法: thyme-resident add 名字"; exit 1; }
+	touch "$CONF"
+	for n in "$@"; do
+		keepcheck "$n" || echo "$n" >> "$CONF"
+		echo "已加入常驻: $n"
+	done ;;
+del)
+	shift
+	[ $# -ge 1 ] || { echo "用法: thyme-resident del 名字"; exit 1; }
+	for n in "$@"; do
+		grep -vx "$n" "$CONF" > "$CONF.tmp" 2>/dev/null; mv "$CONF.tmp" "$CONF"
+		echo "已移出常驻: $n"
+	done ;;
+clear)	: > "$CONF"; echo "已清空常驻名单" ;;
+dry)	/usr/local/bin/thyme-prune --dry ;;
+*)
+	echo "用法: thyme-resident list|add 名字|del 名字|clear|dry" ;;
+esac
