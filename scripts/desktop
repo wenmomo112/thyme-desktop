@@ -1,4 +1,5 @@
 #!/bin/sh
+export HOME=/root
 # desktop —— 手机上的图形桌面控制
 # 用法: desktop start|stop|restart|status|shot
 XDISPLAY=:0

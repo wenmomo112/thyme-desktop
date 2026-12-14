@@ -1,0 +1,26 @@
+#!/bin/sh
+# thyme-powermenu —— 长按电源键弹出的电源菜单（zenity，纯本地动作，不依赖 dbus/登录管理器）
+# 注意：zenity 4 的 GOption 不接受选项值里的非 ASCII，选项一律用 ASCII，中文只放在行数据里
+export DISPLAY=:0
+export HOME=/root
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+export GTK_A11Y=none
+[ -d "$XDG_RUNTIME_DIR" ] || { mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; }
+
+choice=$(zenity --list --title="Power" --text="" \
+    --column=item --hide-header --width=820 --height=1080 \
+    "熄屏 / 亮屏" "重启桌面" "重启手机" "关机" 2>/dev/null)
+[ -z "$choice" ] && exit 0
+
+case "$choice" in
+    "熄屏 / 亮屏")
+        /usr/local/bin/thyme-screen toggle ;;
+    "重启桌面")
+        setsid /usr/local/bin/desktop restart >/tmp/powermenu-desktop.log 2>&1 & ;;
+    "重启手机")
+        sync; /usr/sbin/reboot ;;
+    "关机")
+        sync; /usr/sbin/poweroff ;;
+esac

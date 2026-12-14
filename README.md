@@ -345,3 +345,15 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 - [Andersson 关于 Android 镜像处理的笔记](https://sx.ix5.org/info/handling-android-images/)：`mbn`/`mdt` 格式
 
 > 如果有遗漏的引用或写错了归属，直接开 issue，我改。
+
+
+## 更新记录
+
+### 2026-12-14
+
+- **电源键**：`pm8941_pwrkey` 重复上报 release，旧逻辑一次按键会 `off`+`on`（只闪一下）。`thyme-powerkey` 加按下/抬起状态机 + 0.4s 抖动窗口。
+- **自动熄屏**：`screen-guard` 见到 `/run/thyme-cast-active` 就永久跳过，而该标志是无条件创建的。改为 `cast_busy()`：标志存在 **且** `ss` 里真有 `:5901`/`:6080` 连接才算投屏中。
+- **电源菜单**：新增 `scripts/thyme-powermenu`（zenity 四项），不再用依赖 `dbus-launch` 的 `xfce4-session-logout`。
+- **面板图标"消失"真因**：`desktop-session` 没设 `HOME`，面板读的是 `/.config`。已补 `export HOME=/root`。
+- **浏览器**：补 `epiphany-browser`（这套根原本一个浏览器都没有）。
+- **相机**：驱动齐全且 bind 正常，但 `VIDIOC_STREAMON` 返回 `-1 (Broken pipe)`，相机时钟全为 0 —— 卡在 camss/VFE 与 DT，详见 `docs/GAPS.md`。

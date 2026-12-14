@@ -2,11 +2,22 @@
 # 空闲息屏守护：到点调 thyme-screen off（只熄屏，不动内存）
 # - 自动熄屏（idle）：触摸/点屏可唤醒
 # - 电源键熄屏：由 thyme-powerkey 置手动锁 /run/thyme-screen-off，本守护不会自动亮屏（再按电源键唤醒）
-# - 投屏中（/run/thyme-cast-active 存在）：保持常亮
+# - 投屏中（标志存在 且 ss 里真有 :5901/:6080 连接）：保持常亮
 [ -f /etc/thyme-screen.conf ] && . /etc/thyme-screen.conf
 TIMEOUT=${TIMEOUT:-180}
 LOG=/var/log/thyme-screen.log
 FLAG=/run/thyme-screen-off
+
+# 只在"真有观看端连着"时才算投屏中；没有客户端就照常熄屏
+cast_busy() {
+	[ -f /run/thyme-cast-active ] || return 1
+	if command -v ss >/dev/null 2>&1; then
+		ss -Htn state established 2>/dev/null | grep -q ':5901 ' && return 0
+		ss -Htn state established 2>/dev/null | grep -q ':6080 ' && return 0
+		return 1
+	fi
+	return 0
+}
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 log "screen-guard 启动：timeout=${TIMEOUT}s"
@@ -18,7 +29,7 @@ while : ; do
 		continue
 	fi
 
-	if [ -f /run/thyme-cast-active ]; then
+	if cast_busy; then
 		[ "$(/usr/local/bin/thyme-screen status)" = "off" ] && /usr/local/bin/thyme-screen on
 		sleep 3
 		continue

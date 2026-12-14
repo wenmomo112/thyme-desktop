@@ -127,3 +127,24 @@ websockify --web /usr/share/novnc 6080 127.0.0.1:5901
 中英切换用面板按钮解决。若之后要试搜狗，建议单独装 fcitx4 并存而不是替换框架。
 
 > 已知小瑕疵：`xfce4-settings-manager` 是固定网格，18pt 字号下部分标签会截断（入口可点），需要更整齐可临时把字号降到 14 档。
+
+
+## HOME 必须是 /root（面板图标"消失"的真因）
+
+`desktop-session` 早期没有设 `HOME`，继承自 PID1，实际值是 `/`。结果是 xfce4-panel 读写的是 `/.config/xfce4`，而那套 8 个汉字图标的面板配置在 `/root/.config/xfce4` 里 —— 面板静默退回 XFCE 默认六宫格（终端/文件/浏览器/搜索），看起来像"图标部署失败"。
+
+已在 `desktop` 与 `desktop-session` 顶部加 `export HOME=/root`。验收：
+
+```sh
+tr '\0' '\n' < /proc/$(pgrep -x xfce4-panel | head -1)/environ | grep HOME   # 期望 HOME=/root
+```
+
+同一轮还发现：投屏常亮的判据也要改（见 `docs/POWER-AND-SCREEN.md` 第 8 节），`/run/thyme-cast-active` 存在不等于有人在看。
+
+## 额外 apt 依赖
+
+| 包 | 用途 | 不装会怎样 |
+|---|---|---|
+| `zenity` | 电源菜单 | 长按电源键没有菜单 |
+| `dbus-x11` | 提供 `dbus-launch` | GTK 程序报 `Failed to execute child process dbus-launch` |
+| `epiphany-browser` | 面板「网」按钮 | 点了没反应（这套根原本一个浏览器都没有） |
