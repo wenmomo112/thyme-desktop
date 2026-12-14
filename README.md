@@ -217,3 +217,16 @@ desktop start      # 或 desktop restart
 
 MIT。作者 init 与 `thyme-menu.img` 沿用原项目（`thyme-mainline`）的分发方式，本仓库只包含我们自己写的部署脚本与文档。
 
+
+---
+
+## 更新记录
+
+### 2026-12-14
+
+- **电源键修好**：`pm8941_pwrkey` 重复上报 release，早期脚本一次按键会触发 `off`+`on`（屏幕只闪一下）。`thyme-powerkey` 加按下/抬起状态机 + 0.4s 抖动窗口。
+- **自动熄屏修好**：`screen-guard` 原来见到 `/run/thyme-cast-active` 就永久跳过，而该标志是无条件创建的。现改为 `cast_busy()`：标志存在 **且** `ss` 里真有 `:5901`/`:6080` 连接才算投屏中。
+- **长按电源键 → 电源菜单**：新增 `deploy/bin/thyme-powermenu`（zenity 四项：熄屏/亮屏、重启桌面、重启手机、关机）。不再用 `xfce4-session-logout`（它要 `dbus-launch`，本根没有）。
+- **面板图标"消失"的真因**：`desktop-session` 没设 `HOME`，面板读的是 `/.config`，8 个汉字图标配置在 `/root/.config` 里没被用到。已在 `desktop` / `desktop-session` 开头加 `export HOME=/root`。
+- **浏览器**：根里原本一个都没有，`epiphany-browser` 已补上，「网」按钮可用。
+- **相机**：驱动齐全且 bind 正常，但手建链路后 `VIDIOC_STREAMON` 仍 `-1 (Broken pipe)`，相机 AHB/XO/AXI 时钟全为 0 —— 卡在 camss/VFE 与 DT，应用层无解。详见 `docs/GAPS.md`。

@@ -11,12 +11,25 @@ MAXBR=2047
 [ -n "$BL" ] && [ -r "$BL/max_brightness" ] && MAXBR=$(cat "$BL/max_brightness")
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+# 只在“真有观看端连着”时才算投屏中；没有客户端就照常熄屏
+cast_busy() {
+	[ -f /run/thyme-cast-active ] || return 1
+	if command -v ss >/dev/null 2>&1; then
+		ss -Htn state established 2>/dev/null | grep -q ':5901 ' && return 0
+		ss -Htn state established 2>/dev/null | grep -q ':6080 ' && return 0
+		return 1
+	fi
+	return 0
+}
+
+FLAG=/run/thyme-screen-off
 off=0
 log "启动：timeout=${TIMEOUT}s backlight=$BL"
 
 while : ; do
-	# 投屏期间保持常亮
-	if [ -f /run/thyme-cast-active ]; then
+	# 投屏期间保持常亮（前提是确有观看端）
+	if cast_busy; then
 		if [ "$off" -eq 1 ]; then
 			DISPLAY=:0 xset dpms force on >/dev/null 2>&1
 			V=$(cat /run/thyme-brightness 2>/dev/null)
@@ -43,6 +56,7 @@ while : ; do
 		DISPLAY=:0 xset dpms force on >/dev/null 2>&1
 		[ -n "$BL" ] && echo "$V" > "$BL/brightness" 2>/dev/null
 		off=0
+		rm -f "$FLAG"
 		log "唤醒，背光→${V}"
 	fi
 	sleep 1

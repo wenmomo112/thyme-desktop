@@ -163,3 +163,21 @@ DISPLAY=:0 xdotool search --onlyvisible --name . ...  # 看窗口是否真的 ma
 - **`thyme-svc` 里的 docker 巡检段**：rootfs 上没装 docker 时该段会静默跳过（`command -v dockerd` 判断），
   想恢复「会自我修复的容器服务器」要另装 dockerd 与两个容器。
 - **虚拟键盘**：`xvkbd` 在 XFCE 下可用，但 `thyme-scale` 改字号后要重新 toggle 一次才按新字号弹出。
+
+## HOME 必须是 /root（最容易复发的一个坑）
+
+`desktop-session` 早期没有设 `HOME`，继承自 PID1，实际值是 `/`。后果是 xfce4-panel 读写的是 `/.config/xfce4`，而那套 8 个汉字图标的面板配置在 `/root/.config` 里 —— 面板会静默退回 XFCE 默认的六宫格（终端/文件/浏览器/搜索…），看起来像"图标部署失败"。
+
+现已在 `desktop` 与 `desktop-session` 顶部加了 `export HOME=/root`。验收判据：
+
+```sh
+tr '\0' '\n' < /proc/$(pgrep -x xfce4-panel | head -1)/environ | grep HOME   # 必须是 HOME=/root
+```
+
+## 额外 apt 依赖
+
+| 包 | 用途 | 不装会怎样 |
+|---|---|---|
+| `zenity` | 电源菜单 | 长按电源键无反应 |
+| `dbus-x11` | 提供 `dbus-launch` | GTK 程序报 `Failed to execute child process "dbus-launch"` |
+| `epiphany-browser` | 面板"网"按钮 | 点了没反应（根里原本一个浏览器都没有） |

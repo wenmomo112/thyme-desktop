@@ -40,8 +40,9 @@ def find_device():
 
 
 def run_async(cmd):
-    """在图形会话里跑命令（需要 DISPLAY=:0）。"""
-    env = dict(os.environ, DISPLAY=":0")
+    """在图形会话里跑命令（需要 DISPLAY=:0，HOME 必须是 /root，否则 XFCE 读到默认配置）。"""
+    env = dict(os.environ, DISPLAY=":0", HOME="/root",
+               XDG_RUNTIME_DIR="/tmp/runtime-root")
     try:
         subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
@@ -54,11 +55,8 @@ def toggle_screen():
 
 
 def power_menu():
-    # XFCE 自带对话框：关机 / 重启 / 休眠 / 注销 / 切换用户 / 锁定
-    if os.path.exists("/usr/bin/xfce4-session-logout"):
-        run_async(["/usr/bin/xfce4-session-logout"])
-    else:
-        run_async(["/usr/local/bin/thyme-screen", "toggle"])
+    # 自建电源菜单：熄屏/重启桌面/重启/关机，纯本地动作，不依赖 dbus-launch
+    run_async(["/usr/local/bin/thyme-powermenu"])
 
 
 def loop():
@@ -72,6 +70,8 @@ def loop():
         f.write(str(os.getpid()))
     fd = os.open(dev, os.O_RDONLY)
     pressed_at = 0.0
+    down = False          # 是否处于“已按下”状态（过滤驱动重复上报的抬起事件）
+    last_act = 0.0
     try:
         while True:
             data = os.read(fd, ev_size * 64)
@@ -83,9 +83,17 @@ def loop():
                 if etype != 1 or code != KEY_POWER:  # EV_KEY
                     continue
                 if value == 1:            # 按下
-                    pressed_at = time.time()
+                    if not down:
+                        down = True
+                        pressed_at = time.time()
                 elif value == 0:          # 抬起
+                    if not down:          # 没有配对按下的抬起，直接丢弃
+                        continue
+                    down = False
                     held = time.time() - pressed_at
+                    if time.time() - last_act < 0.4:   # 同一按键的抖动丢弃
+                        continue
+                    last_act = time.time()
                     if held >= LONG_PRESS:
                         log("长按 %.1fs → 电源菜单" % held)
                         power_menu()

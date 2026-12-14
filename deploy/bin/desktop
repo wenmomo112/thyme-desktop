@@ -1,6 +1,7 @@
 #!/bin/sh
 # desktop —— X + XFCE 会话总控（start|stop|restart|status）
 export DISPLAY=:0
+export HOME=/root
 XR=/etc/X11/xorg.conf
 LOG=/tmp/desktop.log
 
