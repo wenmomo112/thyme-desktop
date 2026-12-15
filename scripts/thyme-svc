@@ -39,8 +39,15 @@ ensure_wifi() {
 }
 ensure_desktop() {
 	pgrep -f "Xorg :0" >/dev/null 2>&1 && return 0
-	log "X 未运行，拉起桌面"
-	[ -x /usr/local/bin/desktop ] && /usr/local/bin/desktop start >>"$LOG" 2>&1
+	# 尝试拿 desktop 的同一把锁；手动 restart 持锁期间直接跳过，避免重启到一半又来一个 start
+	if command -v flock >/dev/null 2>&1; then
+		if flock -n /tmp/thyme-desktop.lock -c 'pgrep -f "Xorg :0" >/dev/null || [ ! -x /usr/local/bin/desktop ] || /usr/local/bin/desktop start' >>"$LOG" 2>&1; then
+			log "X 未运行，已拉起桌面"
+		fi
+	else
+		log "X 未运行，拉起桌面"
+		[ -x /usr/local/bin/desktop ] && /usr/local/bin/desktop start >>"$LOG" 2>&1
+	fi
 }
 once() {
 	ensure_wifi

@@ -32,7 +32,7 @@
         <value type="int" value="27"/>
         <value type="int" value="17"/>
       </property>
-      <property name="size" type="uint" value="96"/>
+      <property name="size" type="uint" value="108"/>
       <property name="size-adjust" type="bool" value="false"/>
       <property name="enable-struts" type="bool" value="true"/>
     </property>
@@ -90,8 +90,8 @@
       <property name="digital-layout" type="uint" value="3"/>
       <property name="digital-time-format" type="string" value="%H:%M"/>
       <property name="digital-date-format" type="string" value="%m月%d日"/>
-      <property name="digital-time-font" type="string" value="DejaVu Sans Bold 21"/>
-      <property name="digital-date-font" type="string" value="DejaVu Sans 14"/>
+      <property name="digital-time-font" type="string" value="DejaVu Sans Bold 26"/>
+      <property name="digital-date-font" type="string" value="DejaVu Sans 24"/>
       <property name="show-tooltips" type="bool" value="false"/>
     </property>
   </property>

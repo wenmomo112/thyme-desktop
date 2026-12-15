@@ -5,6 +5,12 @@ export HOME=/root
 XR=/etc/X11/xorg.conf
 LOG=/tmp/desktop.log
 
+# 串行化 start/stop/restart，避免 thyme-svc 巡检在手动重启的空窗里再起一个会话（重复面板/重复 fcitx）
+if command -v flock >/dev/null 2>&1; then
+  exec 9>/tmp/thyme-desktop.lock
+  flock -w 30 9 || { echo "另一个 desktop 操作正在进行"; exit 1; }
+fi
+
 xup() { xprintidle >/dev/null 2>&1; }
 
 start() {
@@ -12,7 +18,8 @@ start() {
   pkill -f "desktop-session" >/dev/null 2>&1
   sleep 1
   chvt 1 2>/dev/null
-  nohup Xorg :0 -config "$XR" -logfile /tmp/xorg.log -noreset >/tmp/xorg.out 2>&1 &
+  # 9>&- ：别把 flock 的 fd 继承给长驻子进程，否则锁会被永久占住、后续 restart 全部失败
+  nohup Xorg :0 -config "$XR" -logfile /tmp/xorg.log -noreset >/tmp/xorg.out 2>&1 9>&- &
   i=0
   while [ $i -lt 40 ]; do
     i=$((i+1)); sleep 1
@@ -20,7 +27,7 @@ start() {
   done
   if ! xup; then echo "X 未起来，见 /tmp/xorg.log"; return 1; fi
   mkdir -p /tmp/runtime-root; chmod 700 /tmp/runtime-root
-  nohup dbus-run-session -- /usr/local/bin/desktop-session >"$LOG" 2>&1 &
+  nohup dbus-run-session -- /usr/local/bin/desktop-session >"$LOG" 2>&1 9>&- &
   sleep 2
   echo "desktop started"
 }

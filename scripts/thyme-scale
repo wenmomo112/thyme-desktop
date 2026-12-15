@@ -10,7 +10,7 @@ case "$L" in
   0) FS=12; TF=13; BF=15; KF=30; PH=84  ;;
   1) FS=15; TF=16; BF=18; KF=36; PH=98  ;;
   2) FS=18; TF=19; BF=22; KF=42; PH=112 ;;
-  3) FS=22; TF=24; BF=26; KF=48; PH=132 ;;
+  3) FS=22; TF=24; BF=26; KF=48; PH=108 ;;  # 面板>128 会被判 out of range；120 时 8 个图标+时钟会挤出屏，108 刚好
   *) echo "用法: thyme-scale 0|1|2|3"; exit 1 ;;
 esac
 

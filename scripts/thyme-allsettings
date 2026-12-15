@@ -1,17 +1,117 @@
-#!/bin/sh
-# thyme-allsettings —— 打开 XFCE 设置管理器，并把它撑到适合手指操作的大小
-export DISPLAY=:0
-# 设置管理器是固定网格图标，字号太大会把标签截断；单进程缩一下 DPI
-GDK_DPI_SCALE=0.72 setsid xfce4-settings-manager >/tmp/allsettings.log 2>&1 &
-i=0
-while [ $i -lt 12 ]; do
-  sleep 0.5
-  ID=$(xdotool search --name '^Settings$' 2>/dev/null | head -1)
-  if [ -n "$ID" ]; then
-    xdotool windowsize "$ID" 1010 1500 2>/dev/null
-    xdotool windowmove "$ID" 35 330 2>/dev/null
-    xdotool windowactivate "$ID" 2>/dev/null
-    break
-  fi
-  i=$((i+1))
-done
+#!/usr/bin/env python3
+# thyme-allsettings —— 触摸友好的「全部设置」入口（替代字号太小、标签截断的 xfce4-settings-manager）
+# 用大按钮打开各个 XFCE 设置对话框；依赖 python3-gi + gir1.2-gtk-3.0。
+import os, sys, shlex, subprocess
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+DISPLAY = os.environ.get("DISPLAY") or ":0"
+os.environ["DISPLAY"] = DISPLAY
+os.environ.setdefault("HOME", "/root")
+
+ITEMS = [
+    ("外观", "主题、图标、字体", "xfce4-appearance-settings"),
+    ("显示", "分辨率、刷新率", "env GDK_DPI_SCALE=0.54 xfce4-display-settings"),
+    ("键盘", "快捷键、布局", "xfce4-keyboard-settings"),
+    ("鼠标 / 触摸板", "指针、双击、触控", "xfce4-mouse-settings"),
+    ("窗口管理器", "主题、窗口按钮", "env GDK_DPI_SCALE=0.69 xfwm4-settings"),
+    ("窗口管理器微调", "焦点、标题栏、动画", "env GDK_DPI_SCALE=0.61 xfwm4-tweaks-settings"),
+    ("电源管理", "屏幕与电源行为", "xfce4-power-manager-settings"),
+    ("通知", "通知样式与行为", "env GDK_DPI_SCALE=0.45 xfce4-notifyd-config"),
+    ("会话和启动", "自动启动应用", "env GDK_DPI_SCALE=0.72 xfce4-session-settings"),
+    ("辅助功能", "可访问性", "xfce4-accessibility-settings"),
+    ("终端", "终端首选项", "env GDK_DPI_SCALE=0.52 xfce4-terminal --preferences"),
+]
+
+CSS = b"""
+* { font-family: "DejaVu Sans"; font-size: 26px; }
+label { background-color: transparent; }
+window, scrolledwindow, viewport { background-color: #0f141b; }
+.header { background-color: #141b24; padding: 14px 20px; }
+.title { font-size: 46px; font-weight: bold; color: #e8f1fa; }
+button { min-height: 150px; border-radius: 18px; background-image: none;
+         background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849;
+         padding: 14px 18px; margin: 6px; }
+button:hover { background-color: #24313f; }
+button.close { background-color: #3a2028; border-color: #5a2a33; color: #ffd6de; min-height: 110px; }
+.name { font-size: 34px; font-weight: bold; color: #ffffff; }
+.desc { font-size: 22px; color: #8fa2b3; }
+"""
+
+
+class AllSettings(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.set_decorated(False)
+        self.set_default_size(1052, 1480)
+        self.move(14, 16)
+        self.set_title("全部设置")
+        self.set_keep_above(True)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.add(root)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        head.get_style_context().add_class("header")
+        t = Gtk.Label(label="全部设置", xalign=0)
+        t.get_style_context().add_class("title")
+        head.pack_start(t, True, True, 0)
+        close = Gtk.Button(label="✕")
+        close.get_style_context().add_class("close")
+        close.set_size_request(110, 110)
+        close.connect("clicked", lambda *_: self.close())
+        head.pack_start(close, False, False, 0)
+        root.pack_start(head, False, False, 0)
+
+        wrap = Gtk.ScrolledWindow()
+        wrap.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        grid = Gtk.Grid(row_spacing=0, column_spacing=0)
+        grid.set_margin_start(8)
+        grid.set_margin_end(8)
+        grid.set_margin_top(8)
+        grid.set_margin_bottom(8)
+        grid.set_column_homogeneous(True)
+        wrap.add(grid)
+        for i, (name, desc, cmd) in enumerate(ITEMS):
+            btn = Gtk.Button()
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            box.set_halign(Gtk.Align.CENTER)
+            box.set_valign(Gtk.Align.CENTER)
+            n = Gtk.Label(label=name)
+            n.get_style_context().add_class("name")
+            d = Gtk.Label(label=desc)
+            d.get_style_context().add_class("desc")
+            box.pack_start(n, False, False, 0)
+            box.pack_start(d, False, False, 0)
+            btn.add(box)
+            btn.connect("clicked", self.on_item, cmd)
+            grid.attach(btn, i % 2, i // 2, 1, 1)
+        root.pack_start(wrap, True, True, 0)
+        self.connect("destroy", Gtk.main_quit)
+
+    def on_item(self, _btn, cmd):
+        env = dict(os.environ)
+        env["DISPLAY"] = DISPLAY
+        env["HOME"] = os.environ.get("HOME", "/root")
+        try:
+            subprocess.Popen(shlex.split(cmd), env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except Exception as e:
+            print("launch failed %s: %s" % (cmd, e), flush=True)
+
+
+def main():
+    w = AllSettings()
+    w.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

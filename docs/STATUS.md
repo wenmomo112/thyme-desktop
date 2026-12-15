@@ -109,9 +109,35 @@
   - `fastboot`：`RESTART2` 命令字 `"fastboot"`（失败再试 `"bootloader"`，再不行退 sysrq `b`）；DT 的 `pmic@0 pon@800`（qcom,pm8998-pon）带 `mode-fastboot=2`、`mode-bootloader=2`、`mode-recovery=1`。
   - `test`：用非法 cmd 探测 syscall，真机返回 `ret=-1 errno=22`（EINVAL），证明 syscall 号 142 有效。
 - **菜单**：`thyme-powermenu` 五项——「熄屏 / 亮屏」「重启桌面」「重启手机」「重启到 Fastboot」「关机」；后三项调用 `thyme-power`。真机验证菜单渲染 5 项；用 xdotool 点 OK 执行第一项：背光 2047→0、`/run/thyme-screen-off` 生成，`thyme-screen on` 恢复 2047。
-- **真机启动重启/关机/Fastboot 的实测结果见后续记录**（这三项会断开 SSH，需单独验证）。
+- **真机验证（2026-12-16 03:43–03:52 CST）**：
+  - `thyme-power fastboot` → 手机进入 Fastboot；PC 上 `fastboot devices` 返回 `461c1f3f	fastboot`；PC 上 `fastboot reboot` 后系统回到桌面（`uptime 0 min`）。
+  - `thyme-power reboot` → 设备重启，SSH 断开后重新可用，`uptime` 归零。
+  - `thyme-power poweroff` → 触发后 ping/SSH 全部断开，确认设备关机（重新开机需要按电源键）。
+  - 说明：`fastboot` 能进说明 qcom-pon 的 `mode-fastboot` 重启模式生效；普通重启/关机分别走 `CMD_RESTART`/`CMD_POWER_OFF`。
 
-## 6. 仍未上真机验证
+## 6. 触控 UI 放大（2026-12-16 真机验证）
+
+用户反馈「桌面各选项太小，不适合手机触控」后：
+
+- **发现设置中心根本起不来**：重做根后缺 `python3-gi` / `gir1.2-gtk-3.0`，`thyme-settings` 报 `ModuleNotFoundError: No module named 'gi'`。已 apt 安装，现可启动。
+- **默认档切到 3（超大）**：`thyme-scale 3` → GTK 22pt、标题 24pt、时钟 26pt、键盘 48px、面板 108px。修了 `thyme-scale` 的一个真 bug：档 3 面板 132px 超出 xfce4-panel 的 size 上限（128），日志 `value "132" is invalid or out of range` → 面板退成 48px；而 120px 时 8 个 launcher + 时钟总宽超 1080 被截断（「20:1」）。改成 108px 后 8 图标 + 完整时钟 `20:28`。
+- **`thyme-settings` 放大**：CSS 字号 22→30px、tab 字号 34px + min-height 72px、按钮 min-height 88→128px、标题 48px、label.big 40px、entry 104px；窗口 1052×2060；修复 `load_state()` 在亮度 0/恢复竞态时经 `value-changed` 把 `/run/thyme-brightness` 写 0 导致屏幕黑掉的 bug（`_loading` 守卫）。
+- **`thyme-allsettings` 重写**：不再打开原 xfce4-settings-manager（22pt 下标签截断、字号小）；新的是 GTK3 大按钮两列网格（11 项，按钮 150px 高，名称 34px / 说明 22px），逐项启动 XFCE 对话框；其中显示/窗口管理器/微调/通知/会话启动/终端首选项这些最小宽度超屏的对话框用 `GDK_DPI_SCALE` 单独缩放至 ≤~1060px。删除无 CLI 入口的面板设置项，以及会把最小宽度顶到 1642px 的 thunar-settings。
+- **文件管理器**：旧 `thyme-files` exec 的 pcmanfm 在真机重做根后没安装（只有 thunar）。Thunar 因 root 警告条把最小宽度顶到 1517px（超 1080 屏）且不能缩小；改回头装 `pcmanfm`：libfm 配置 `single_click=1`、`big_icon_size=96`、`small_icon_size=64`，pcmanfm `side_pane_mode=hidden;places`，启动后 `wmctrl` 最大化 → 实测 1080×2183、96px 大图标、单一单击、无侧栏（截图 `pc3.png`）。
+- **重启竞态**：`thyme-svc` 的 20s 巡检会在 `desktop restart` 的 X 空窗里再起一个 start（真机出现过两个 dbus-run-session/xfce4-panel/fcitx5）。`desktop` 用 `flock /tmp/thyme-desktop.lock` 串行化，且 `nohup ... 9>&-` 不把锁 fd 继承给长驻子进程；`thyme-svc ensure_desktop` 用 `flock -n` 重试，手动重启期间跳过。
+- 真机验证：`thyme-settings` 截图（`ts7.png`）tab 与按钮显著变大；`thyme-allsettings` 截图（`as4.png`）大按钮两列正常；`thyme-files` pcmanfm 截图（`pc3.png`）大图标无侧栏；面板 108px、时钟完整；亮度 2047/2047 保持。
+
+## 7. 屏幕键盘改成手机输入法模式（2026-12-17 真机验证）
+
+- 选用 GitHub 项目 **onboard-osk/onboard**（Ubuntu 24.04 源内 `onboard 1.4.1-5ubuntu6`，GTK3/X11）：内置 **Phone 布局**（4 行大键 qwerty + 12!@ 数字符号 + 退格/回车/空格/emoji 切换），比 xvkbd 的 10 列桌面键盘更像手机输入法。
+- 安装 `onboard`、`gir1.2-atspi-2.0`、`at-spi2-core`；`thyme-kbd` 改为 `onboard -l Phone -s 1080x430 -x 0 -y 1802`（面板上沿=2232），贴底满宽 1080、无边框。
+- **Onboard 1.4.1 段错误修复**：默认 `org.onboard.keyboard touch-input=multi` + `input-event-source=XInput`，在本机 fts 触摸屏上进入主循环后反复 configure 再 `Segmentation fault`（退出码 139）。在 `thyme-kbd show()` 里强制 `gsettings set org.onboard.keyboard touch-input none`、`input-event-source GTK`、`key-synth XTest` 后稳定运行（`timeout 6 onboard` 返回 124=存活；xev 收 `a` 的 KeyPress/KeyRelease 且焦点仍留在目标窗口）。
+- 中文输入：fcitx5 拼音在 Onboard 的 XTest 按键下正常弹候选条（截图 `ob_ime.png`、`ob2.png` 中 `n i` 后候选条 1.你看 2.你可 3.囊括 4.那块 5.宁可… 显示在键盘上方）。
+- 自适应：`kbd-toggle` → `thyme-kbd toggle` 保持原逻辑——弹出时焦点窗口缩到键盘上方（终端 1031×1676，frame 顶 0 到 1802），收起时恢复最大化 1080×2183；watcher 每 0.35s 跟随焦点并置顶 Onboard；截图 `ob2.png` 验证。
+- 其他：`thyme-kbd` 增加 `ensure_session_env()`（从 fcitx5/xfwm4 进程环境补 DBUS 地址，SSH 下也能启动 Onboard）；hide 用 `pkill -x onboard`。
+- 遗留：Onboard 的 emoji/符号页未逐页验证；xvkbd 保留未删，作为回退。
+
+## 8. 仍未上真机验证
 
 - `thyme-battery` 在有电池节点时的弹窗/`-t` 正常路径（真机当前无 battery `power_supply` 节点）。
 - 锁屏、init 的 USB root shell 收口未做。

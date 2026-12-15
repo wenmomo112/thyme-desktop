@@ -38,29 +38,29 @@ def _cmdline(pid):
 session_env()
 
 CSS = b"""
-* { font-family: "DejaVu Sans"; font-size: 22px; }
+* { font-family: "DejaVu Sans"; font-size: 30px; }
 window, notebook, scrolledwindow, viewport, .page, box { background-color: #0f141b; }
 notebook { border-width: 0; }
-notebook tab { background-color: #151d27; color: #9fb3c6; border-radius: 12px;
-               margin: 4px 3px; padding: 8px 10px; border: 1px solid #212d3b; }
+notebook tab { background-color: #151d27; color: #9fb3c6; border-radius: 16px;
+               margin: 6px 4px; padding: 16px 20px; border: 1px solid #212d3b; min-height: 72px; }
 notebook tab:checked { background-color: #2f7fd0; color: #ffffff; border-color: #4f9de8; }
-.header { background-color: #141b24; padding: 10px 14px; }
-.title { font-size: 36px; font-weight: bold; color: #e8f1fa; }
-.sub { font-size: 17px; color: #8fa2b3; }
-.page { padding: 14px; }
-button { min-height: 88px; border-radius: 14px; background-image: none;
-         background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849; padding: 8px 12px; }
+.header { background-color: #141b24; padding: 16px 20px; }
+.title { font-size: 48px; font-weight: bold; color: #e8f1fa; }
+.sub { font-size: 24px; color: #8fa2b3; }
+.page { padding: 20px; }
+button { min-height: 128px; border-radius: 18px; background-image: none;
+         background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849; padding: 16px 20px; }
 button:hover { background-color: #24313f; }
 button.sel { background-color: #2f7fd0; border-color: #4f9de8; color: #ffffff; }
 button.warn { background-color: #3a2028; border-color: #5a2a33; color: #ffd6de; }
 button.go { background-color: #1f5c3a; border-color: #2c7a4e; color: #d6ffe6; }
-card { background-color: #151d27; border-radius: 16px; padding: 12px; }
-label.dim { color: #8fa2b3; font-size: 18px; }
-label.big { font-size: 31px; color: #ffffff; }
-label.val { color: #7fd1ff; font-size: 22px; }
-label.tab { font-size: 25px; padding: 6px 2px; }
-entry { min-height: 76px; font-size: 22px; background-color: #1b2531; color: #ffffff;
-        border-radius: 12px; border: 1px solid #2b3849; }
+card { background-color: #151d27; border-radius: 20px; padding: 18px; }
+label.dim { color: #8fa2b3; font-size: 24px; }
+label.big { font-size: 40px; color: #ffffff; }
+label.val { color: #7fd1ff; font-size: 30px; }
+label.tab { font-size: 34px; padding: 4px 2px; }
+entry { min-height: 104px; font-size: 30px; background-color: #1b2531; color: #ffffff;
+        border-radius: 16px; border: 1px solid #2b3849; }
 list { background-color: transparent; }
 """
 
@@ -221,9 +221,10 @@ def vbox(spacing=12):
 class Settings(Gtk.Window):
     def __init__(self):
         super().__init__()
+        self._loading = False
         self.set_decorated(False)
-        self.set_default_size(1052, 1520)
-        self.move(14, 30)
+        self.set_default_size(1052, 2060)
+        self.move(14, 12)
         self.set_title("设置")
         self.set_keep_above(True)
 
@@ -241,7 +242,7 @@ class Settings(Gtk.Window):
         t = Gtk.Label(label="设置", xalign=0)
         t.get_style_context().add_class("title")
         head.pack_start(t, True, True, 0)
-        close = big_button("✕", lambda *_: self.close(), style="warn", width=110)
+        close = big_button("✕", lambda *_: self.close(), style="warn", width=140)
         head.pack_start(close, False, False, 0)
         root.pack_start(head, False, False, 0)
 
@@ -278,7 +279,7 @@ class Settings(Gtk.Window):
         self.scale_bl = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, self.bl_max, 1)
         self.scale_bl.set_value(bl_cur())
         self.scale_bl.set_draw_value(False)
-        self.scale_bl.set_size_request(-1, 90)
+        self.scale_bl.set_size_request(-1, 120)
         self.scale_bl.connect("value-changed", self.on_brightness)
         self.bl_applied = 0
         bcard.pack_start(self.scale_bl, False, False, 0)
@@ -332,6 +333,8 @@ class Settings(Gtk.Window):
         return wrap
 
     def on_brightness(self, scale):
+        if getattr(self, "_loading", False):
+            return
         v = int(scale.get_value())
         self.bl_val.set_text("%d / %d" % (v, self.bl_max))
         now = time.time()
@@ -541,7 +544,7 @@ class Settings(Gtk.Window):
         icard.pack_start(self.ime_big, False, False, 0)
         icard.pack_start(self.ime_sub, False, False, 0)
         self.ime_btn = big_button("中 / 英", lambda *_: self.toggle_ime(), style="go")
-        self.ime_btn.set_size_request(-1, 120)
+        self.ime_btn.set_size_request(-1, 170)
         icard.pack_start(self.ime_btn, False, False, 0)
         grid = Gtk.Grid(row_spacing=10, column_spacing=10)
         grid.attach(big_button("切到拼音", lambda *_: self.ime_cmd("pinyin")), 0, 0, 1, 1)
@@ -599,7 +602,7 @@ class Settings(Gtk.Window):
         pcard.pack_start(row("息屏超时", self.sleep_val, "只关背光和 DPMS，内存与 CPU 不停"), False, False, 0)
         self.sleep_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 600, 30)
         self.sleep_scale.set_draw_value(False)
-        self.sleep_scale.set_size_request(-1, 80)
+        self.sleep_scale.set_size_request(-1, 120)
         pcard.pack_start(self.sleep_scale, False, False, 0)
         hb = hbox(10)
         hb.pack_start(big_button("保存并重启守护", lambda *_: self.save_sleep()), True, True, 0)
@@ -661,7 +664,9 @@ class Settings(Gtk.Window):
     # ---------- 状态刷新 ----------
     def load_state(self):
         # 显示
+        self._loading = True
         self.scale_bl.set_value(bl_cur())
+        self._loading = False
         self.bl_val.set_text("%d / %d" % (bl_cur(), self.bl_max))
         code, out = run("xrandr | grep -A1 'DSI-1 connected' | tail -1", timeout=8)
         cur = "90Hz" if "90.00*" in out else ("60Hz" if "60.00*" in out else "?")

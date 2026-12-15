@@ -24,8 +24,8 @@
   <property name="Gtk" type="empty">
     <property name="CanChangeAccels" type="empty"/>
     <property name="ColorPalette" type="empty"/>
-    <property name="FontName" type="string" value="DejaVu Sans 18"/>
-    <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 15"/>
+    <property name="FontName" type="string" value="DejaVu Sans 22"/>
+    <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 22"/>
     <property name="IconSizes" type="empty"/>
     <property name="KeyThemeName" type="empty"/>
     <property name="ToolbarStyle" type="string" value="GTK_TOOLBAR_ICONS"/>
@@ -39,7 +39,7 @@
     <property name="DialogsUseHeader" type="bool" value="true"/>
     <property name="TitlebarMiddleClick" type="empty"/>
     <property name="IMModule" type="string" value="fcitx"/>
-    <property name="TitlebarFontName" type="string" value="DejaVu Sans Bold 16"/>
+    <property name="TitlebarFontName" type="string" value="DejaVu Sans Bold 24"/>
     <property name="ShowInputMethodMenu" type="bool" value="true"/>
     <property name="ShowUnicodeMenu" type="bool" value="false"/>
   </property>

@@ -1,23 +1,54 @@
 #!/bin/sh
-# thyme-files —— 触摸友好的文件管理器入口（pcmanfm）
+# thyme-files —— 触摸友好的文件管理器入口：pcmanfm，大图标(96px) + 单击打开 + 隐藏侧栏 + 铺满屏宽
+# 说明：真机只有 thunar（root 警告条会把最小宽度顶到 1517px，超出 1080 屏）；
+#       pcmanfm 没有这个问题，需 apt install pcmanfm（真机 2026-12-16 已装）。
 export DISPLAY=:0
+export HOME=/root
+PC=/root/.config/pcmanfm/default/pcmanfm.conf
+LC=/root/.config/libfm/libfm.conf
 
-# 单点打开、显示隐藏文件、图标视图，适合手指操作
-mkdir -p /root/.config/pcmanfm/default
-cat > /root/.config/pcmanfm/default/pcmanfm.conf <<'EOF'
+if [ ! -f "$PC" ]; then
+  mkdir -p /root/.config/pcmanfm/default
+  cat > "$PC" <<'EOF'
 [config]
 single_click=1
 bm_open_method=0
-
 [ui]
 view_mode=icon
-show_side_pane=0
+side_pane_mode=hidden;places
+splitter_pos=260
+show_hidden=0
+pathbar_mode_buttons=0
+show_statusbar=1
+toolbar=newtab;navigation;home;
 EOF
-
-# 首次打开给两个便于触摸的快捷入口
-mkdir -p /root/.config/pcmanfm/default
-if [ ! -f /root/.config/pcmanfm/default/places ]; then
-  :
 fi
 
-exec pcmanfm --no-desktop /root
+mkdir -p /root/.config/libfm
+if [ -f "$LC" ]; then
+  sed -i -E 's/^single_click=.*/single_click=1/; s/^big_icon_size=.*/big_icon_size=96/; s/^small_icon_size=.*/small_icon_size=64/; s/^pane_icon_size=.*/pane_icon_size=64/' "$LC"
+else
+  cat > "$LC" <<'EOF'
+[config]
+single_click=1
+[ui]
+big_icon_size=96
+small_icon_size=64
+pane_icon_size=64
+thumbnail_size=128
+EOF
+fi
+
+if ! pgrep -x pcmanfm >/dev/null 2>&1; then
+  setsid pcmanfm --no-desktop /root >/tmp/pcman.log 2>&1 </dev/null &
+fi
+
+i=0
+while [ $i -lt 20 ]; do
+  i=$((i+1)); sleep 0.25
+  W=$(xdotool search --onlyvisible --class Pcmanfm 2>/dev/null | tail -1)
+  [ -n "$W" ] || continue
+  wmctrl -ir "$W" -b add,maximized_vert,maximized_horz 2>/dev/null
+  xdotool windowactivate "$W" 2>/dev/null
+  break
+done

@@ -55,7 +55,7 @@ ABL → boot_a(thyme-menu.img, v1 header)
 - **终端**：`xfce4-terminal` 启动即欢迎面板（内核/内存/无线/电量/温度/常用命令）
 - **进程**：面板「进程」= `xfce4-taskmanager`（`thyme-taskman` 包装成 1020×1560 手指尺寸），进程树、搜索、结束进程
 - **资源**：面板两条竖条是 `xfce4-systemload-plugin`（CPU/内存，2 秒刷新）；终端 `thyme-sysinfo` 一屏输出 CPU%/内存/温度/电池/磁盘/RSS 前 10
-- **虚拟键盘**：`xvkbd` 由 `thyme-kbd` 管理——贴底、满宽（frame 1080×470）、不被裁切；弹出时把焦点窗口缩到键盘上方、收起还原（含最大化状态），焦点切换时 watcher 自动适配。面板「键」调用 `kbd-toggle` → `thyme-kbd toggle`
+- **虚拟键盘（手机输入法模式）**：改用 GitHub 项目 [onboard-osk/onboard](https://github.com/onboard-osk/onboard) 的 **Phone 布局**（4 行大键、12!@ 数字符号、回车/退格/空格/emoji），由 `thyme-kbd` 管理——贴底 1080×430、满宽；弹出时把焦点窗口缩到键盘上方（终端 1031×1676）、收起还原（含最大化状态），watcher 跟随焦点并置顶；中文走 fcitx5 拼音，候选条显示在键盘上方。Onboard 1.4.1 默认 `touch-input=multi`+`XInput` 在本机 fts 触摸屏上会段错误，`thyme-kbd` 启动前强制 `gsettings set org.onboard.keyboard touch-input none`、`input-event-source GTK`、`key-synth XTest`。面板「键」调用 `kbd-toggle` → `thyme-kbd toggle`（`xvkbd` 仍保留为旧方案）
 - **输入法**：`fcitx5 + pinyin`，面板「中英」= `fcitx5-remote -t`，一步切中/英
 - **字号档位**：`thyme-scale 0|1|2|3` 一次改 xsettings 字体 + 面板高度 + 时钟字号 + 键盘字号 + 终端字体
 
@@ -259,7 +259,7 @@ apt-get install -y xserver-xorg-core xserver-xorg-video-modesetting \
   xfce4-session xfwm4 xfce4-panel xfce4-settings xfce4-power-manager \
   xfce4-power-manager-plugins xfce4-appfinder xfce4-terminal thunar thunar-volman tumbler \
   xvkbd feh fcitx5 fcitx5-chinese-addons fonts-wqy-zenhei udev x11vnc novnc websockify \
-  x11-utils xinput wmctrl
+  x11-utils xinput wmctrl pcmanfm python3-gi gir1.2-gtk-3.0 onboard gir1.2-atspi-2.0
 # 2) 部署脚本与配置
 install -m755 scripts/* /usr/local/bin/
 install -m644 scripts/xorg.conf /etc/X11/xorg.conf
@@ -379,6 +379,9 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 - **真机部署验证（COM5 / SSH 可用后）**：
   - **屏幕键盘修复**：根因一是 xfwm4 `/general/focus_hint=false`，点 xvkbd 会抢走焦点导致按键全丢（改 true 并 `xfwm4 --replace` 后 xev 收到 KeyPress/KeyRelease、焦点保持在目标窗口）；根因二是 xvkbd 客户端 1080 宽 + 24px 边框 → 右侧溢出 24px，且 y=1480 离面板还有 200+px。新增 `thyme-kbd`：计算 xfwm4 边框后把键盘 frame 设为 `1080x470@(0,1774)`（client `1056x400`，面板上沿 2244）；弹出时把焦点窗口缩到键盘上方（原 1889px 宽的终端改为 `--maximize`，键盘弹出时 1043×1679 贴齐上方），收起还原；watcher 每 0.35s 跟随焦点/置顶。截图 `kbd3.png` 验证。
   - **电源菜单修复**：`/usr/sbin/reboot`、`/usr/sbin/poweroff` 都是 `systemctl` 软链，本机无 systemd → 点了无效。新增 `thyme-power`（arm64 `__NR_reboot=142`，reboot/poweroff 直接 syscall，失败退 sysrq `b`/`o`；`test` 子命令验证坏 cmd 返回 EINVAL）；菜单新增「重启到 Fastboot」（RESTART2 `"fastboot"`→`"bootloader"`，DT `pmic@0 pon@800` 有 `mode-fastboot=2`/`mode-bootloader=2`）。菜单端到端：点击 OK 选中「熄屏 / 亮屏」→ 背光 2047→0、`/run/thyme-screen-off` 出现；`thyme-screen on` 恢复 2047。
+  - **重启/关机/Fastboot 真机实测**：`thyme-power fastboot` → `fastboot devices` 返回 `461c1f3f fastboot`，`fastboot reboot` 后回到桌面；`thyme-power reboot` 后 uptime 归零、SSH 恢复；`thyme-power poweroff` 后 ping/SSH 全断（设备关机，重新开机需按电源键）。
+  - **触控 UI 放大（2026-12-16 晚）**：`thyme-scale` 默认档切到 3（GTK 22pt / 时钟 26pt / 键盘 48px / 面板 108px；>128 会被 xfce4-panel 判 out of range，120 时 8 图标+时钟会挤出屏）；`thyme-settings` CSS 全面放大（tab≥72px、按钮≥128px、字号 30/34/40/48px、窗口 1052×2060）并修复打开时写亮度 0 的信号 bug；`thyme-allsettings` 重写为大按钮面板（替代字号小、标签截断的 xfce4-settings-manager，深对话框按 GDK_DPI_SCALE 适配屏宽）；`thyme-files` 从失效的 pcmanfm 脚本改为「实装 pcmanfm + 大图标 96px + 单击 + 无侧栏 + 最大化」（Thunar 的 root 警告条会把最小宽度顶到 1517px）；`desktop` 加 flock 并给长驻子进程 `9>&-` 防锁死；补装 python3-gi/gir1.2-gtk-3.0（重做根后缺失，设置中心曾 ModuleNotFoundError）。
+  - **手机输入法式键盘（2026-12-17 凌晨）**：装 `onboard`，`thyme-kbd` 改为启动 `onboard -l Phone -s 1080x430 -x 0 -y 1802`；Onboard 1.4.1 在 fts 触摸屏上因 `multi`+`XInput` 段错误，改 `touch-input none`、`input-event-source GTK`、`key-synth XTest` 后稳定；xev 验证按键到达且焦点保持；fcitx5 拼音候选条（1.你看 2.你可…）显示在键盘上方；弹出时终端缩到 1031×1676，收起恢复最大化；截图 `ob2.png`。
   - 发现 `/usr/local/bin/thyme-svc` 最后一行是 `esac\r`，dash 每 20 秒报 `Syntax error (expecting ")")`，守护从开机起就没跑；部署修复版后进程运行（`sh /usr/local/bin/thyme-svc run`，`once` 返回 0，日志出现 `守护启动`）。
   - 发现手机 `/sys/class/power_supply` 只有 `tcpm-source-psy-*`（无 `capacity`），`pm8150b-battery` 驱动未绑定 → 电量/充电读不到；`desktop-welcome` 输出 `电量 : ?%`，`thyme-sysinfo` 显示 `电池 ?% 未知`，`thyme-battery -t` 报未找到节点。
   - 发现 `/root/vib` 在重做根后丢失；用 `scripts/vib.c` 在手机上 `gcc` 重编并实测：CHIPID=0x97、RTP 期间 SYSST=0x10/SYSCTRL=0x42、`/root/vib` 返回 0。

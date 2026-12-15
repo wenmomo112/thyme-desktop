@@ -20,4 +20,4 @@
 
 > 同步原则（2026-12-16 实测后）：`desktop` 必须用 `dbus-run-session` 起会话（否则 GTK 应用收不到输入法切换）；`kbd-toggle` 读 `/etc/thyme-kbd-font`；`thyme-allsettings` 带 `GDK_DPI_SCALE=0.72`；`thyme-cast` 用 `-listen 127.0.0.1`。改脚本前先和手机 `/usr/local/bin/` 对一遍。
 
-> 2026-12-16 新增的键盘/电源脚本：`thyme-kbd`（虚拟键盘贴底满宽 + 窗口自适应；需要 `x11-utils`、`wmctrl`）、`thyme-power`（无 systemd 的 reboot/poweroff/fastboot，直接走 `reboot(2)` syscall + sysrq 兜底）、`thyme-powermenu`（五项菜单）。`kbd-toggle` 现在只是 `exec /usr/local/bin/thyme-kbd toggle`。
+> 2026-12-16 新增的键盘/电源脚本：`thyme-kbd`（虚拟键盘贴底满宽 + 窗口自适应；需要 `x11-utils`、`wmctrl`；2026-12-17 起启动 **Onboard Phone 布局**做手机输入法式键盘，`touch-input none`/`input-event-source GTK`/`key-synth XTest` 规避段错误）、`thyme-power`（无 systemd 的 reboot/poweroff/fastboot，直接走 `reboot(2)` syscall + sysrq 兜底）、`thyme-powermenu`（五项菜单）。`kbd-toggle` 现在只是 `exec /usr/local/bin/thyme-kbd toggle`。

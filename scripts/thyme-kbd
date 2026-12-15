@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# thyme-kbd —— 屏幕键盘（xvkbd）管理器
+# thyme-kbd —— 手机输入法式屏幕键盘（Onboard, Phone 布局）管理器
 #   - 键盘贴屏幕底边（面板上方）、满宽、不被裁切
 #   - 键盘弹出时把当前焦点窗口缩到键盘上方的可用区域，收起时还原
 #   - 常驻 watcher 跟随焦点：切到别的窗口也自动适配，键盘保持置顶
-# 依赖：xvkbd、xdotool、xwininfo、xprop（x11-utils）、xfconf-query、python3
+# 依赖：onboard（Phone 布局）、xdotool、xwininfo、xprop（x11-utils）、xfconf-query、gsettings、python3
 # 用法：thyme-kbd show|hide|toggle|watch|status
 import os, sys, json, time, re, subprocess
 
@@ -12,8 +12,8 @@ os.environ["DISPLAY"] = DISPLAY
 STATE = "/run/thyme-kbd.state"
 WATCH_PID = "/run/thyme-kbd-watch.pid"
 LOG = "/tmp/thyme-kbd.log"
-KB_HEIGHT = int(os.environ.get("THYME_KBD_HEIGHT") or "400")
-SKIP_CLASSES = ("xvkbd", "xfce4-panel", "xfwm4", "xfdesktop")
+KB_HEIGHT = int(os.environ.get("THYME_KBD_HEIGHT") or "430")
+SKIP_CLASSES = ("xvkbd", "onboard", "xfce4-panel", "xfwm4", "xfdesktop")
 
 
 def log(msg):
@@ -105,13 +105,13 @@ def borders(win):
 
 
 def find_kbd():
-    out, _, _ = run(["xdotool", "search", "--class", "xvkbd"])
+    out, _, _ = run(["xdotool", "search", "--onlyvisible", "--class", "onboard"])
     ids = [int(x) for x in out.split() if x.strip().isdigit()]
     for i in ids:
         fr = frame_of(i)
         if fr and fr[0][2] > 400 and fr[0][3] > 150:
             return i
-    return ids[-1] if ids else 0
+    return 0
 
 
 def active_window():
@@ -253,6 +253,35 @@ def ensure_focus_hint():
     log("focus_hint set true; xfwm4 replaced")
 
 
+def ensure_session_env():
+    """从桌面进程（fcitx5/xfwm4）环境里补 DBUS_SESSION_BUS_ADDRESS（从 SSH/终端直接跑时用）。"""
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    for name in ("fcitx5", "xfwm4", "xfce4-panel"):
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                if open("/proc/%s/comm" % pid).read().strip() != name:
+                    continue
+                env = open("/proc/%s/environ" % pid, "rb").read().decode("utf-8", "ignore")
+                for kv in env.split("\0"):
+                    if kv.startswith("DBUS_SESSION_BUS_ADDRESS="):
+                        os.environ["DBUS_SESSION_BUS_ADDRESS"] = kv.split("=", 1)[1]
+                        return
+            except Exception:
+                continue
+
+
+def ensure_onboard_settings():
+    """Onboard 默认 multi+XInput 在本机触摸屏上会段错误；改 none+GTK 后稳定。
+    另外强制 XTest 合成按键（不依赖 at-spi）。"""
+    for k, v in (("org.onboard.keyboard touch-input", "none"),
+                 ("org.onboard.keyboard input-event-source", "GTK"),
+                 ("org.onboard.keyboard key-synth", "XTest")):
+        run(["gsettings", "set", k, v])
+
+
 def stop_watcher():
     try:
         with open(WATCH_PID) as f:
@@ -277,41 +306,28 @@ def show():
     if find_kbd():
         return 0
     ensure_focus_hint()
+    ensure_session_env()
+    ensure_onboard_settings()
     sw, sh = screen_size()
     wx, wy, ww, wh = workarea()
     target = active_window()
-    kf = "34"
-    try:
-        kf = open("/etc/thyme-kbd-font").read().strip() or "34"
-    except Exception:
-        pass
-    cmd = ["xvkbd", "-compact", "-no-keypad", "-geometry", "800x400+0+0",
-           "-xrm", "*font:*-dejavu sans-medium-r-normal--%s-*-*-*-*-*-iso10646-1" % kf,
-           "-xrm", "*KbdFont:*-dejavu sans-medium-r-normal--%s-*-*-*-*-*-iso10646-1" % kf]
-    with open("/tmp/xvkbd.log", "a") as lf:
+    kb_h = KB_HEIGHT
+    fy = wy + wh - kb_h
+    # Onboard 自己按 root 坐标放置窗口；xfwm4 frame 与 client 等大（无边框）
+    cmd = ["onboard", "-l", "Phone", "-s", "%dx%d" % (sw, kb_h), "-x", str(wx), "-y", str(fy)]
+    with open("/tmp/onboard-kbd.log", "a") as lf:
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf,
                          start_new_session=True)
     kbd = 0
-    for _ in range(60):
+    for _ in range(80):
         time.sleep(0.1)
         kbd = find_kbd()
         if kbd:
             break
     if not kbd:
-        log("show: xvkbd 未出现")
+        log("show: onboard 未出现")
         return 1
     time.sleep(0.3)
-    b = borders(kbd)
-    if b is None:
-        log("show: 读不到 xvkbd frame")
-        return 1
-    l, t, r, bt = b
-    kb_h = KB_HEIGHT
-    fw = sw
-    fh = kb_h + t + bt
-    fy = wy + wh - fh
-    apply_frame(kbd, 0, fy, fw, fh)
-    time.sleep(0.15)
     fr = frame_of(kbd)
     log("show kbd=%s frame=%s target=%s" % (kbd, fr, target))
     st = {"kbd": kbd, "target": None, "orig": None}
@@ -331,7 +347,7 @@ def hide():
     if st:
         restore_window(st)
     clear_state()
-    run(["pkill", "-x", "xvkbd"])
+    run(["pkill", "-x", "onboard"])
     log("hide restored=%s" % (st.get("target") if st else None))
     return 0
 
@@ -354,7 +370,7 @@ def watch():
             if st:
                 restore_window(st)
             fr = frame_of(kbd)
-            kb_top = fr[0][1] if fr else workarea()[1] + workarea()[3] - KB_HEIGHT - 70
+            kb_top = fr[0][1] if fr else workarea()[1] + workarea()[3] - KB_HEIGHT
             orig = fit_window(aw, kb_top)
             save_state({"kbd": kbd, "target": aw if orig else None, "orig": orig})
             log("watch fit %s kb_top=%s" % (aw, kb_top))
@@ -367,7 +383,7 @@ def status():
     st = load_state()
     sw, sh = screen_size()
     wa = workarea()
-    print("xvkbd: %s" % (kbd or "未运行"))
+    print("onboard: %s" % (kbd or "未运行"))
     if kbd:
         print("kbd frame: %s" % (frame_of(kbd),))
     print("workarea: %s screen=%sx%s" % (wa, sw, sh))
