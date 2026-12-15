@@ -55,7 +55,7 @@ ABL → boot_a(thyme-menu.img, v1 header)
 - **终端**：`xfce4-terminal` 启动即欢迎面板（内核/内存/无线/电量/温度/常用命令）
 - **进程**：面板「进程」= `xfce4-taskmanager`（`thyme-taskman` 包装成 1020×1560 手指尺寸），进程树、搜索、结束进程
 - **资源**：面板两条竖条是 `xfce4-systemload-plugin`（CPU/内存，2 秒刷新）；终端 `thyme-sysinfo` 一屏输出 CPU%/内存/温度/电池/磁盘/RSS 前 10
-- **虚拟键盘**：`xvkbd` 贴底 1080×400，`-xrm` 把字体顶到 34px，面板「键」一键开合
+- **虚拟键盘**：`xvkbd` 由 `thyme-kbd` 管理——贴底、满宽（frame 1080×470）、不被裁切；弹出时把焦点窗口缩到键盘上方、收起还原（含最大化状态），焦点切换时 watcher 自动适配。面板「键」调用 `kbd-toggle` → `thyme-kbd toggle`
 - **输入法**：`fcitx5 + pinyin`，面板「中英」= `fcitx5-remote -t`，一步切中/英
 - **字号档位**：`thyme-scale 0|1|2|3` 一次改 xsettings 字体 + 面板高度 + 时钟字号 + 键盘字号 + 终端字体
 
@@ -218,6 +218,9 @@ thyme-desktop-project/
 │   ├── thyme-orient           # 四向旋转 + libinput 触摸矩阵
 │   ├── ime-toggle             # 中/英一键切换
 │   ├── thyme-battery          # 从 sysfs 读电量并显示（弹窗 / -t 打印）
+│   ├── thyme-kbd              # xvkbd 管理：贴底满宽 + 焦点窗口自适应 + watcher（依赖 x11-utils、wmctrl）
+│   ├── thyme-power            # 无 systemd 的关机/重启/Fastboot（reboot(2) syscall + sysrq 兜底）
+│   ├── thyme-powermenu        # 长按电源键菜单：熄屏/重启桌面/重启手机/重启到 Fastboot/关机
 │   ├── thyme-term/kbd/file/settings/ime/cast/web/allsettings.desktop  # 面板 8 个 launcher（真机版）
 │   ├── vib.c                  # /root/vib 源码：AW8697 RTP 振动（gcc -O2 -o /root/vib vib.c -lm）
 │   ├── thyme-scale            # 0~3 档统一改字号/面板高度/键盘字号
@@ -255,7 +258,8 @@ thyme-desktop-project/
 apt-get install -y xserver-xorg-core xserver-xorg-video-modesetting \
   xfce4-session xfwm4 xfce4-panel xfce4-settings xfce4-power-manager \
   xfce4-power-manager-plugins xfce4-appfinder xfce4-terminal thunar thunar-volman tumbler \
-  xvkbd feh fcitx5 fcitx5-chinese-addons fonts-wqy-zenhei udev x11vnc novnc websockify
+  xvkbd feh fcitx5 fcitx5-chinese-addons fonts-wqy-zenhei udev x11vnc novnc websockify \
+  x11-utils xinput wmctrl
 # 2) 部署脚本与配置
 install -m755 scripts/* /usr/local/bin/
 install -m644 scripts/xorg.conf /etc/X11/xorg.conf
@@ -373,6 +377,8 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 - **`thyme-hw`**：振动按 `/root/vib` 报可用，相机按 sensor 驱动绑定报“起流失败”，新增音频/移动网络探测，电池/温度取值加固。
 - **文档纠偏**：新增 `docs/STATUS.md`、`docs/KERNEL-NEXT.md`；重写 `docs/GAPS.md`、`docs/hardware.md`；更正本文与 `docs/ARCHITECTURE.md` 中相机/振动/音频/容器/启动菜单等过时结论。
 - **真机部署验证（COM5 / SSH 可用后）**：
+  - **屏幕键盘修复**：根因一是 xfwm4 `/general/focus_hint=false`，点 xvkbd 会抢走焦点导致按键全丢（改 true 并 `xfwm4 --replace` 后 xev 收到 KeyPress/KeyRelease、焦点保持在目标窗口）；根因二是 xvkbd 客户端 1080 宽 + 24px 边框 → 右侧溢出 24px，且 y=1480 离面板还有 200+px。新增 `thyme-kbd`：计算 xfwm4 边框后把键盘 frame 设为 `1080x470@(0,1774)`（client `1056x400`，面板上沿 2244）；弹出时把焦点窗口缩到键盘上方（原 1889px 宽的终端改为 `--maximize`，键盘弹出时 1043×1679 贴齐上方），收起还原；watcher 每 0.35s 跟随焦点/置顶。截图 `kbd3.png` 验证。
+  - **电源菜单修复**：`/usr/sbin/reboot`、`/usr/sbin/poweroff` 都是 `systemctl` 软链，本机无 systemd → 点了无效。新增 `thyme-power`（arm64 `__NR_reboot=142`，reboot/poweroff 直接 syscall，失败退 sysrq `b`/`o`；`test` 子命令验证坏 cmd 返回 EINVAL）；菜单新增「重启到 Fastboot」（RESTART2 `"fastboot"`→`"bootloader"`，DT `pmic@0 pon@800` 有 `mode-fastboot=2`/`mode-bootloader=2`）。菜单端到端：点击 OK 选中「熄屏 / 亮屏」→ 背光 2047→0、`/run/thyme-screen-off` 出现；`thyme-screen on` 恢复 2047。
   - 发现 `/usr/local/bin/thyme-svc` 最后一行是 `esac\r`，dash 每 20 秒报 `Syntax error (expecting ")")`，守护从开机起就没跑；部署修复版后进程运行（`sh /usr/local/bin/thyme-svc run`，`once` 返回 0，日志出现 `守护启动`）。
   - 发现手机 `/sys/class/power_supply` 只有 `tcpm-source-psy-*`（无 `capacity`），`pm8150b-battery` 驱动未绑定 → 电量/充电读不到；`desktop-welcome` 输出 `电量 : ?%`，`thyme-sysinfo` 显示 `电池 ?% 未知`，`thyme-battery -t` 报未找到节点。
   - 发现 `/root/vib` 在重做根后丢失；用 `scripts/vib.c` 在手机上 `gcc` 重编并实测：CHIPID=0x97、RTP 期间 SYSST=0x10/SYSCTRL=0x42、`/root/vib` 返回 0。

@@ -57,7 +57,7 @@ pgrep -f screen-guard >/dev/null 2>&1 || setsid /usr/local/bin/screen-guard >/de
 # 主终端（字号跟随 thyme-scale）
 if ! pgrep -f desktop-welcome >/dev/null 2>&1; then
   TERMFONT=$(cat /etc/thyme-term-font 2>/dev/null || echo "DejaVu Sans Mono 15")
-  xfce4-terminal --disable-server --geometry=104x27+20+40 \
+  xfce4-terminal --disable-server --maximize \
         --font="$TERMFONT" \
         --hide-menubar --command=/usr/local/bin/desktop-welcome &
 fi

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=终端
-Exec=xfce4-terminal --disable-server
+Exec=xfce4-terminal --disable-server --maximize
 Icon=/usr/share/thyme/icons/a-term.png
 Terminal=false
 StartupNotify=false

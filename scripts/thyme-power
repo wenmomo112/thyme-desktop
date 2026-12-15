@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+# thyme-power —— 无 systemd 环境下的关机/重启/Fastboot
+# 背景：这套根里 /usr/sbin/reboot、/usr/sbin/poweroff 都是 systemctl 的软链，而本机 PID1 是自建 init，
+#       systemctl 无法工作，电源菜单点了没反应。
+# 这里直接走内核：reboot(2) syscall（arm64 __NR_reboot=142）+ sysrq 兜底。
+#   重启到 Fastboot：RESTART2 命令字 "fastboot"（DT 的 qcom-pon 有 mode-fastboot / mode-bootloader），
+#   失败则退到 "bootloader"，再不行普通重启并写日志。
+# 用法：thyme-power reboot|poweroff|fastboot|test
+import os, sys, time, ctypes, subprocess
+
+LOG = "/tmp/thyme-power.log"
+MAGIC1 = 0xFEE1DEAD
+MAGIC2 = 672274793
+CMD_RESTART = 0x01234567
+CMD_POWER_OFF = 0x4321FEDC
+CMD_RESTART2 = 0xA1B2C3D4
+SYS_REBOOT = 142  # arm64 asm-generic
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + msg + "\n")
+    except Exception:
+        pass
+
+
+def do_sync():
+    try:
+        os.sync()
+    except Exception:
+        pass
+    try:
+        subprocess.run(["sync"], timeout=10)
+    except Exception:
+        pass
+
+
+def reboot_syscall(cmd, arg=None):
+    libc = ctypes.CDLL(None, use_errno=True)
+    ctypes.set_errno(0)
+    if arg is None:
+        r = libc.syscall(SYS_REBOOT, MAGIC1, MAGIC2, cmd, 0)
+    else:
+        r = libc.syscall(SYS_REBOOT, MAGIC1, MAGIC2, cmd, ctypes.c_char_p(arg.encode()))
+    return r, ctypes.get_errno()
+
+
+def sysrq(ch):
+    try:
+        with open("/proc/sysrq-trigger", "w") as f:
+            f.write(ch)
+        return True
+    except Exception as e:
+        log("sysrq %s failed: %s" % (ch, e))
+        return False
+
+
+def main():
+    act = sys.argv[1] if len(sys.argv) > 1 else ""
+    if act == "test":
+        r, e = reboot_syscall(0xDEADBEEF)
+        print("reboot syscall probe: ret=%s errno=%s (期望 -1 / 22 EINVAL)" % (r, e))
+        return 0
+    if act == "reboot":
+        do_sync(); log("reboot")
+        r, e = reboot_syscall(CMD_RESTART)
+        log("restart ret=%s errno=%s" % (r, e))
+        if r != 0:
+            sysrq("b")
+        return 0
+    if act == "poweroff":
+        do_sync(); log("poweroff")
+        r, e = reboot_syscall(CMD_POWER_OFF)
+        log("poweroff ret=%s errno=%s" % (r, e))
+        if r != 0:
+            sysrq("o")
+        return 0
+    if act == "fastboot":
+        do_sync(); log("fastboot")
+        for mode in ("fastboot", "bootloader"):
+            r, e = reboot_syscall(CMD_RESTART2, mode)
+            log("fastboot mode=%s ret=%s errno=%s" % (mode, r, e))
+            time.sleep(0.2)
+        # 走到这里说明 RESTART2 没被接受；退回普通重启，避免菜单彻底失效
+        sysrq("b")
+        return 0
+    print("用法: thyme-power reboot|poweroff|fastboot|test")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

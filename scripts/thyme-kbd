@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+# thyme-kbd —— 屏幕键盘（xvkbd）管理器
+#   - 键盘贴屏幕底边（面板上方）、满宽、不被裁切
+#   - 键盘弹出时把当前焦点窗口缩到键盘上方的可用区域，收起时还原
+#   - 常驻 watcher 跟随焦点：切到别的窗口也自动适配，键盘保持置顶
+# 依赖：xvkbd、xdotool、xwininfo、xprop（x11-utils）、xfconf-query、python3
+# 用法：thyme-kbd show|hide|toggle|watch|status
+import os, sys, json, time, re, subprocess
+
+DISPLAY = os.environ.get("DISPLAY") or ":0"
+os.environ["DISPLAY"] = DISPLAY
+STATE = "/run/thyme-kbd.state"
+WATCH_PID = "/run/thyme-kbd-watch.pid"
+LOG = "/tmp/thyme-kbd.log"
+KB_HEIGHT = int(os.environ.get("THYME_KBD_HEIGHT") or "400")
+SKIP_CLASSES = ("xvkbd", "xfce4-panel", "xfwm4", "xfdesktop")
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + msg + "\n")
+    except Exception:
+        pass
+
+
+def run(args, timeout=4):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.stdout.strip(), p.stderr.strip(), p.returncode
+    except subprocess.TimeoutExpired:
+        return "", "timeout", 1
+    except FileNotFoundError:
+        return "", "missing", 127
+
+
+def xdo(*a, timeout=4):
+    return run(["xdotool"] + [str(x) for x in a], timeout=timeout)[0]
+
+
+def screen_size():
+    out, _, _ = run(["xrandr", "--current"])
+    m = re.search(r"current (\d+) x (\d+)", out)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    out, _, _ = run(["xdpyinfo"])
+    m = re.search(r"dimensions:\s*(\d+)x(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (1080, 2340)
+
+
+def workarea():
+    out, _, _ = run(["xprop", "-root", "_NET_WORKAREA"])
+    m = re.search(r"=\s*(.+)", out)
+    if m:
+        nums = [int(x) for x in re.findall(r"-?\d+", m.group(1))]
+        if len(nums) >= 4 and nums[2] > 0 and nums[3] > 0:
+            return nums[0], nums[1], nums[2], nums[3]
+    sw, sh = screen_size()
+    return 0, 0, sw, sh - 96
+
+
+_GEOM_RE = re.compile(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)\s+([+-]-?\d+)([+-]-?\d+)\s*$")
+
+
+def parse_geom(line):
+    m = _GEOM_RE.search(line)
+    if not m:
+        return None
+    g = [int(x.replace("+-", "-")) for x in m.groups()]
+    return g[0], g[1], g[4], g[5]  # w,h,absx,absy
+
+
+def tree():
+    out, _, _ = run(["xwininfo", "-root", "-tree"], timeout=5)
+    return out.splitlines()
+
+
+def frame_of(win, lines=None):
+    """返回 ((fx,fy,fw,fh),(cx,cy,cw,ch))；frame 是 xfwm4 的窗口框。"""
+    lines = lines if lines is not None else tree()
+    hexid = "0x%x" % int(win)
+    pat = re.compile(r"\s*" + re.escape(hexid) + r"\b")
+    for i, l in enumerate(lines):
+        if pat.match(l):
+            cg = parse_geom(l)
+            if not cg:
+                return None
+            cw, ch, cx, cy = cg
+            for j in range(i - 1, max(-1, i - 8), -1):
+                fg = parse_geom(lines[j])
+                if fg:
+                    fw, fh, fx, fy = fg
+                    if fw >= cw and fh >= ch and fx <= cx and fy <= cy:
+                        return (fx, fy, fw, fh), (cx, cy, cw, ch)
+            return None
+    return None
+
+
+def borders(win):
+    fr = frame_of(win)
+    if not fr:
+        return None
+    (fx, fy, fw, fh), (cx, cy, cw, ch) = fr
+    return (cx - fx, cy - fy, fw - (cx - fx) - cw, fh - (cy - fy) - ch)
+
+
+def find_kbd():
+    out, _, _ = run(["xdotool", "search", "--class", "xvkbd"])
+    ids = [int(x) for x in out.split() if x.strip().isdigit()]
+    for i in ids:
+        fr = frame_of(i)
+        if fr and fr[0][2] > 400 and fr[0][3] > 150:
+            return i
+    return ids[-1] if ids else 0
+
+
+def active_window():
+    out = xdo("getactivewindow")
+    try:
+        return int(out.splitlines()[0])
+    except Exception:
+        return 0
+
+
+def wm_class(win):
+    return run(["xprop", "-id", str(win), "WM_CLASS"])[0].lower()
+
+
+def is_app_window(win):
+    if not win or win <= 1:
+        return False
+    cls = wm_class(win)
+    if not cls or "wm_class" not in cls and "wm_class(" not in cls:
+        # xprop 对不存在窗口会输出错误文本
+        if "not found" in cls or cls == "":
+            return False
+    for s in SKIP_CLASSES:
+        if s in cls:
+            return False
+    fr = frame_of(win)
+    if not fr:
+        return False
+    _, (_, _, cw, ch) = fr
+    return cw >= 200 and ch >= 120
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_state(st):
+    try:
+        tmp = STATE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(st, f)
+        os.replace(tmp, STATE)
+    except Exception as e:
+        log("save_state failed %s" % e)
+
+
+def clear_state():
+    try:
+        os.unlink(STATE)
+    except Exception:
+        pass
+
+
+def apply_frame(win, fx, fy, fw, fh):
+    b = borders(win)
+    if b is None:
+        return False
+    l, t, r, bt = b
+    cw, ch = fw - l - r, fh - t - bt
+    if cw < 100 or ch < 80:
+        return False
+    xdo("windowsize", win, cw, ch)
+    xdo("windowmove", win, fx, fy)
+    return True
+
+
+def is_maximized(win):
+    out, _, _ = run(["xprop", "-id", str(win), "_NET_WM_STATE"])
+    return "_NET_WM_STATE_MAXIMIZED" in out
+
+
+def set_maximized(win, on):
+    if not run(["which", "wmctrl"])[0]:
+        return False
+    run(["wmctrl", "-ir", str(win), "-b",
+         ("add" if on else "remove") + ",maximized_vert,maximized_horz"])
+    time.sleep(0.15)
+    return True
+
+
+def fit_window(win, kb_top):
+    """把 win 缩到 kb_top 以上；返回原始 frame 与边框，用于还原。"""
+    was_max = is_maximized(win)
+    if was_max:
+        # xfwm4 的最大化窗口会被 WM 固定尺寸，xdotool windowsize 不生效：先取消最大化
+        set_maximized(win, False)
+    fr = frame_of(win)
+    if not fr:
+        return None
+    (fx, fy, fw, fh), _ = fr
+    b = borders(win)
+    if b is None:
+        return None
+    sw, sh = screen_size()
+    orig = {"frame": [fx, fy, fw, fh], "borders": list(b), "maximized": was_max}
+    ny = fy if 0 <= fy <= kb_top - 160 else 0
+    nh = kb_top - ny
+    if not apply_frame(win, 0, ny, sw, nh):
+        return None
+    return orig
+
+
+def restore_window(st):
+    win = st.get("target")
+    orig = st.get("orig")
+    if not win or not orig:
+        return
+    out = xdo("getwindowgeometry", win)
+    if not out:
+        return
+    if isinstance(orig, list):  # 兼容旧状态格式
+        fx, fy, fw, fh, l, t, r, b = orig
+        was_max = False
+    else:
+        fx, fy, fw, fh = orig["frame"]
+        l, t, r, b = orig["borders"]
+        was_max = orig.get("maximized", False)
+    xdo("windowsize", win, max(100, fw - l - r), max(80, fh - t - b))
+    xdo("windowmove", win, fx, fy)
+    if was_max:
+        set_maximized(win, True)
+
+
+def ensure_focus_hint():
+    """xfwm4 必须尊重 xvkbd 的 'Client accepts input: False'，否则点键盘会抢焦点，按键全丢。"""
+    out, _, _ = run(["xfconf-query", "-c", "xfwm4", "-p", "/general/focus_hint"])
+    if out.strip() == "true":
+        return
+    run(["xfconf-query", "-c", "xfwm4", "-p", "/general/focus_hint", "-s", "true"])
+    # 实测：运行中把 focus_hint 从 false 改 true 不立即生效，需要重启 xfwm4
+    subprocess.Popen(["xfwm4", "--replace"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    time.sleep(1.5)
+    log("focus_hint set true; xfwm4 replaced")
+
+
+def stop_watcher():
+    try:
+        with open(WATCH_PID) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 15)
+    except Exception:
+        pass
+    try:
+        os.unlink(WATCH_PID)
+    except Exception:
+        pass
+
+
+def start_watcher():
+    stop_watcher()
+    subprocess.Popen(["setsid", sys.executable, os.path.abspath(__file__), "watch"],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def show():
+    if find_kbd():
+        return 0
+    ensure_focus_hint()
+    sw, sh = screen_size()
+    wx, wy, ww, wh = workarea()
+    target = active_window()
+    kf = "34"
+    try:
+        kf = open("/etc/thyme-kbd-font").read().strip() or "34"
+    except Exception:
+        pass
+    cmd = ["xvkbd", "-compact", "-no-keypad", "-geometry", "800x400+0+0",
+           "-xrm", "*font:*-dejavu sans-medium-r-normal--%s-*-*-*-*-*-iso10646-1" % kf,
+           "-xrm", "*KbdFont:*-dejavu sans-medium-r-normal--%s-*-*-*-*-*-iso10646-1" % kf]
+    with open("/tmp/xvkbd.log", "a") as lf:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=lf, stderr=lf,
+                         start_new_session=True)
+    kbd = 0
+    for _ in range(60):
+        time.sleep(0.1)
+        kbd = find_kbd()
+        if kbd:
+            break
+    if not kbd:
+        log("show: xvkbd 未出现")
+        return 1
+    time.sleep(0.3)
+    b = borders(kbd)
+    if b is None:
+        log("show: 读不到 xvkbd frame")
+        return 1
+    l, t, r, bt = b
+    kb_h = KB_HEIGHT
+    fw = sw
+    fh = kb_h + t + bt
+    fy = wy + wh - fh
+    apply_frame(kbd, 0, fy, fw, fh)
+    time.sleep(0.15)
+    fr = frame_of(kbd)
+    log("show kbd=%s frame=%s target=%s" % (kbd, fr, target))
+    st = {"kbd": kbd, "target": None, "orig": None}
+    if is_app_window(target):
+        orig = fit_window(target, fy)
+        if orig:
+            st["target"], st["orig"] = target, orig
+    save_state(st)
+    xdo("windowraise", kbd)
+    start_watcher()
+    return 0
+
+
+def hide():
+    stop_watcher()
+    st = load_state()
+    if st:
+        restore_window(st)
+    clear_state()
+    run(["pkill", "-x", "xvkbd"])
+    log("hide restored=%s" % (st.get("target") if st else None))
+    return 0
+
+
+def watch():
+    with open(WATCH_PID, "w") as f:
+        f.write(str(os.getpid()))
+    log("watch start pid=%d" % os.getpid())
+    while True:
+        kbd = find_kbd()
+        st = load_state()
+        if not kbd:
+            if st:
+                restore_window(st)
+                clear_state()
+            break
+        xdo("windowraise", kbd)
+        aw = active_window()
+        if aw and aw != st.get("kbd") and is_app_window(aw) and aw != st.get("target"):
+            if st:
+                restore_window(st)
+            fr = frame_of(kbd)
+            kb_top = fr[0][1] if fr else workarea()[1] + workarea()[3] - KB_HEIGHT - 70
+            orig = fit_window(aw, kb_top)
+            save_state({"kbd": kbd, "target": aw if orig else None, "orig": orig})
+            log("watch fit %s kb_top=%s" % (aw, kb_top))
+        time.sleep(0.35)
+    log("watch exit")
+
+
+def status():
+    kbd = find_kbd()
+    st = load_state()
+    sw, sh = screen_size()
+    wa = workarea()
+    print("xvkbd: %s" % (kbd or "未运行"))
+    if kbd:
+        print("kbd frame: %s" % (frame_of(kbd),))
+    print("workarea: %s screen=%sx%s" % (wa, sw, sh))
+    print("state: %s" % json.dumps(st, ensure_ascii=False))
+    try:
+        import signal as _s
+        os.kill(int(open(WATCH_PID).read().strip()), 0)
+        print("watcher: running")
+    except Exception:
+        print("watcher: not running")
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "show":
+        return show()
+    if cmd == "hide":
+        return hide()
+    if cmd == "toggle":
+        return hide() if find_kbd() else show()
+    if cmd == "watch":
+        return watch()
+    if cmd == "status":
+        status()
+        return 0
+    print("用法: thyme-kbd show|hide|toggle|watch|status")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

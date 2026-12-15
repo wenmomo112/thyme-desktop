@@ -86,7 +86,33 @@
 - `desktop`、`kbd-toggle`、`thyme-allsettings`、`thyme-cast`、`screen-guard`、`thyme-powerkey` 原来与真机版不同，**已按真机版同步**。
 - 终版截图里的空电量不是显示层唯一问题，根因是内核没有暴露电池节点（见 1.3）。
 
-## 5. 仍未上真机验证
+## 5. 屏幕键盘与电源菜单修复（2026-12-16 真机验证）
 
-- 本轮关于 `thyme-hw` 电池提示的最后一处文案更新（已部署并输出正常）；`thyme-battery` 在有电池节点时的弹窗/`-t` 正常路径（真机当前无节点）。
+### 5.1 屏幕键盘（xvkbd）
+
+用户反馈「不能正常使用、不能自适应窗口」，真机定位到 4 个问题：
+
+1. **按键无效**：`xfconf-query -c xfwm4 -p /general/focus_hint` 为 `false`，xfwm4 不理会 xvkbd 的 `Client accepts input: False`，点键盘会把焦点抢到 xvkbd 自己身上，XTEST 按键全丢。
+   已设 `/general/focus_hint=true` 并 `xfwm4 --replace`（真机验证：xev 焦点保持、收到 `KeyPress Shift_L`、`KeyPress space` 等事件）。仓库 `xfconf/xfwm4.xml` 已同步为 `true`；`thyme-kbd` 启动时也会检查并必要时替换 xfwm4。
+2. **键盘被裁切**：xfwm4 边框为左 12 / 上 58 / 右 12 / 下 12；xdotool 读到的 xvkbd 客户端 1080×400 在 x=12 → frame 宽 1104 超出 1080 屏，右侧 24px 被切掉。新 `thyme-kbd` 把 frame 设为 `1080×470 @ (0,1774)`（client 1056×400，底部 2244 = 面板上沿）。
+3. **窗口不缩**：弹出键盘时把当前焦点窗口缩到键盘上方，收起还原；支持原为最大化状态的窗口（先 `wmctrl -b remove,maximized_*`，收起时还原并重新最大化）。真机实测：xev 窗口 frame 100,100 624×370 → 适配 → 收起还原，`kbd3.png` 截图显示终端贴齐键盘上沿。
+4. **终端本身超屏宽**：旧 `desktop-session` 用 `--geometry=104x27` 生成 1889×1163 的终端（屏宽 1080）→ 改为 `--maximize`（面板「终」的 `thyme-term.desktop` 同步 `--maximize`）。终端现在最大化 1080×2195，键盘弹出后 1043×1679（VTE 按字符格向上取整），在键盘上方。
+
+新增/改动：`scripts/thyme-kbd`（Python，状态存 `/run/thyme-kbd.state`，watcher 每 0.35s 跟随焦点并置顶键盘）、`scripts/kbd-toggle`（改为调用 `thyme-kbd toggle`）、`scripts/desktop-session`、`scripts/thyme-term.desktop`。依赖新增 `x11-utils`（xprop/xwininfo）、`wmctrl`。
+
+### 5.2 电源菜单
+
+- **根因**：`/usr/sbin/reboot`、`/usr/sbin/poweroff` 都是 `../bin/systemctl` 的软链，本机 PID1 是自建 init、没有 systemd → 点击菜单项后命令失败，无任何效果。
+- **修复**：新增 `scripts/thyme-power`（Python）：
+  - `reboot`：`sync` → `reboot(2)` syscall（arm64 `__NR_reboot=142`，LINUX_REBOOT_CMD_RESTART）；失败退 `/proc/sysrq-trigger` 写 `b`。
+  - `poweroff`：同上，`CMD_POWER_OFF`；失败退 sysrq `o`。
+  - `fastboot`：`RESTART2` 命令字 `"fastboot"`（失败再试 `"bootloader"`，再不行退 sysrq `b`）；DT 的 `pmic@0 pon@800`（qcom,pm8998-pon）带 `mode-fastboot=2`、`mode-bootloader=2`、`mode-recovery=1`。
+  - `test`：用非法 cmd 探测 syscall，真机返回 `ret=-1 errno=22`（EINVAL），证明 syscall 号 142 有效。
+- **菜单**：`thyme-powermenu` 五项——「熄屏 / 亮屏」「重启桌面」「重启手机」「重启到 Fastboot」「关机」；后三项调用 `thyme-power`。真机验证菜单渲染 5 项；用 xdotool 点 OK 执行第一项：背光 2047→0、`/run/thyme-screen-off` 生成，`thyme-screen on` 恢复 2047。
+- **真机启动重启/关机/Fastboot 的实测结果见后续记录**（这三项会断开 SSH，需单独验证）。
+
+## 6. 仍未上真机验证
+
+- `thyme-battery` 在有电池节点时的弹窗/`-t` 正常路径（真机当前无 battery `power_supply` 节点）。
 - 锁屏、init 的 USB root shell 收口未做。
+- 音频 / 相机 / 电池 DT / 蜂窝 / 传感器内核工作未做。

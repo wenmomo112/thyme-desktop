@@ -33,7 +33,11 @@ struct input_event { struct timeval time(16B); uint16 type; uint16 code; int32 v
 - `type==EV_KEY && code==KEY_POWER`
 - 按下记时刻，抬起算时长：
   - **< 2.0s → 短按**：`thyme-screen toggle`（熄屏/亮屏）
-- **≥ 2.0s → 长按**：拉起自建 `thyme-powermenu`（zenity 四项：熄屏/亮屏、重启桌面、重启手机、关机；旧版 `xfce4-session-logout` 依赖 dbus-launch，已弃用）
+- **≥ 2.0s → 长按**：拉起自建 `thyme-powermenu`（zenity 五项：熄屏/亮屏、重启桌面、重启手机、重启到 Fastboot、关机；旧版 `xfce4-session-logout` 依赖 dbus-launch，已弃用）
+
+> 2026-12-16 真机修复：本机没有 systemd，`/usr/sbin/reboot`、`/usr/sbin/poweroff` 是 `systemctl` 的软链，点了没反应。
+> 菜单里的重启/关机/Fastboot 改为调用 `thyme-power`：直接走 `reboot(2)` syscall（arm64 `__NR_reboot=142`）+ `/proc/sysrq-trigger` 兜底；
+> Fastboot 用 `LINUX_REBOOT_CMD_RESTART2` 的命令字 `"fastboot"`/`"bootloader"`（DT `pmic@0 pon@800` 的 `mode-fastboot=2`、`mode-bootloader=2`）。
 
 按键在**抬起**时才判定，所以长按不会在按住过程中误触发；`pm8941` 不上报 autorepeat，也不需要处理 repeat。
 

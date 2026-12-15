@@ -19,3 +19,5 @@
 正式版脚本在仓库根目录的 `scripts/`（40+ 个文件，含 2026-12-16 真机复核后补回的 thyme-settings/thyme-orient/ime-toggle/thyme-files/thyme-battery/vib.c 与 8 个面板 launcher `.desktop`）；这里的 `lab/` 是它们的中间形态（含已废弃的 `touchbridge.c`），保留是为了让「为什么最后是这套」可追溯。
 
 > 同步原则（2026-12-16 实测后）：`desktop` 必须用 `dbus-run-session` 起会话（否则 GTK 应用收不到输入法切换）；`kbd-toggle` 读 `/etc/thyme-kbd-font`；`thyme-allsettings` 带 `GDK_DPI_SCALE=0.72`；`thyme-cast` 用 `-listen 127.0.0.1`。改脚本前先和手机 `/usr/local/bin/` 对一遍。
+
+> 2026-12-16 新增的键盘/电源脚本：`thyme-kbd`（虚拟键盘贴底满宽 + 窗口自适应；需要 `x11-utils`、`wmctrl`）、`thyme-power`（无 systemd 的 reboot/poweroff/fastboot，直接走 `reboot(2)` syscall + sysrq 兜底）、`thyme-powermenu`（五项菜单）。`kbd-toggle` 现在只是 `exec /usr/local/bin/thyme-kbd toggle`。
