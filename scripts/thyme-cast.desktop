@@ -1,10 +1,7 @@
 [Desktop Entry]
 Type=Application
-Version=1.0
 Name=投屏
-Comment=把手机画面投到电脑浏览器（VNC/noVNC）
 Exec=/usr/local/bin/thyme-cast toggle
-Icon=/usr/share/thyme/icons/cast.png
-Terminal=true
-Categories=Utility;Network;
+Icon=/usr/share/thyme/icons/a-cast.png
+Terminal=false
 StartupNotify=false

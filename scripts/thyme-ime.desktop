@@ -1,9 +1,7 @@
 [Desktop Entry]
 Type=Application
-Version=1.0
 Name=中英
 Exec=/usr/local/bin/ime-toggle
-Icon=/usr/share/thyme/icons/ime.png
+Icon=/usr/share/thyme/icons/a-ime.png
 Terminal=false
-Categories=Utility;
 StartupNotify=false

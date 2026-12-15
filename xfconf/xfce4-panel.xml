@@ -11,10 +11,9 @@
         <value type="double" value="0.039215686274509803"/>
         <value type="double" value="0.054901960784313725"/>
         <value type="double" value="0.074509803921568626"/>
-        <value type="double" value="1.000000000000000000"/>
+        <value type="double" value="1"/>
       </property>
       <property name="background-style" type="uint" value="1"/>
-      <property name="disable-struts" type="bool" value="false"/>
       <property name="enter-opacity" type="uint" value="100"/>
       <property name="leave-opacity" type="uint" value="100"/>
       <property name="length" type="uint" value="100"/>
@@ -30,14 +29,12 @@
         <value type="int" value="24"/>
         <value type="int" value="25"/>
         <value type="int" value="26"/>
-        <value type="int" value="28"/>
         <value type="int" value="27"/>
-        <value type="int" value="19"/>
         <value type="int" value="17"/>
-        <value type="int" value="18"/>
       </property>
-      <property name="size" type="uint" value="84"/>
+      <property name="size" type="uint" value="96"/>
       <property name="size-adjust" type="bool" value="false"/>
+      <property name="enable-struts" type="bool" value="true"/>
     </property>
   </property>
   <property name="plugins" type="empty">
@@ -83,50 +80,20 @@
       </property>
       <property name="show-tooltips" type="bool" value="false"/>
     </property>
-    <property name="plugin-28" type="string" value="launcher">
-      <property name="items" type="array">
-        <value type="string" value="thyme-taskman.desktop"/>
-      </property>
-      <property name="show-tooltips" type="bool" value="false"/>
-    </property>
     <property name="plugin-27" type="string" value="launcher">
       <property name="items" type="array">
         <value type="string" value="thyme-allsettings.desktop"/>
       </property>
       <property name="show-tooltips" type="bool" value="false"/>
     </property>
-    <property name="plugin-19" type="string" value="systemload">
-      <property name="update-interval" type="uint" value="2"/>
-      <property name="cpu" type="empty">
-        <property name="enabled" type="bool" value="true"/>
-        <property name="use-label" type="bool" value="false"/>
-      </property>
-      <property name="memory" type="empty">
-        <property name="enabled" type="bool" value="true"/>
-        <property name="use-label" type="bool" value="false"/>
-      </property>
-      <property name="swap" type="empty">
-        <property name="enabled" type="bool" value="false"/>
-        <property name="use-label" type="bool" value="false"/>
-      </property>
-      <property name="network" type="empty">
-        <property name="enabled" type="bool" value="false"/>
-        <property name="use-label" type="bool" value="false"/>
-      </property>
-      <property name="uptime" type="empty">
-        <property name="enabled" type="bool" value="false"/>
-      </property>
-    </property>
     <property name="plugin-17" type="string" value="clock">
       <property name="digital-layout" type="uint" value="3"/>
       <property name="digital-time-format" type="string" value="%H:%M"/>
       <property name="digital-date-format" type="string" value="%m月%d日"/>
-      <property name="digital-time-font" type="string" value="DejaVu Sans Bold 20"/>
-      <property name="digital-date-font" type="string" value="DejaVu Sans 13"/>
-      <property name="show-tooltips" type="bool" value="false"/>
-    </property>
-    <property name="plugin-18" type="string" value="power-manager-plugin">
+      <property name="digital-time-font" type="string" value="DejaVu Sans Bold 21"/>
+      <property name="digital-date-font" type="string" value="DejaVu Sans 14"/>
       <property name="show-tooltips" type="bool" value="false"/>
     </property>
   </property>
+  <property name="configver" type="int" value="2"/>
 </channel>

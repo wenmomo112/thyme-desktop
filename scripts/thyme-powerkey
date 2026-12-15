@@ -2,7 +2,7 @@
 """thyme-powerkey —— 把 pm8941_pwrkey 的电源键交给桌面用。
 
 短按：熄屏 / 亮屏（thyme-screen toggle）
-长按（≥2 秒）：弹出自建电源菜单（thyme-powermenu）
+长按（≥2 秒）：弹出 XFCE 电源菜单（关机 / 重启 / 注销）
 用法：thyme-powerkey start|stop|status|log
 """
 import os, sys, time, struct, subprocess, signal
@@ -70,7 +70,7 @@ def loop():
         f.write(str(os.getpid()))
     fd = os.open(dev, os.O_RDONLY)
     pressed_at = 0.0
-    down = False        # 是否处于"已按下"状态（过滤驱动重复上报的抬起事件）
+    down = False          # 是否处于“已按下”状态（过滤驱动重复上报的抬起事件）
     last_act = 0.0
     try:
         while True:

@@ -44,7 +44,9 @@ start() {
   ensure_pw
   touch /run/thyme-cast-active            # 告诉 screen-guard 别息屏
   if ! pgrep -f "x11vnc -display :0 -rfbport $PORT_RFB" >/dev/null 2>&1; then
-    setsid x11vnc -display :0 -rfbport "$PORT_RFB" -localhost -rfbauth "$PW" \
+    # -listen 127.0.0.1 而不是 -localhost：本系统 /etc/hosts 曾为空，localhost 只解析到 ::1，
+    # 绑 IPv6 会直接失败（could not obtain listening port）
+    setsid x11vnc -display :0 -rfbport "$PORT_RFB" -listen 127.0.0.1 -rfbauth "$PW" \
       -forever -shared -repeat -noxrecord -nosel -nobell -nolookup \
       -wait 20 -defer 20 -speeds lan >"$LOG" 2>&1 &
     sleep 2

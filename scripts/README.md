@@ -16,4 +16,6 @@
   | `screen-guard.sh`、`screen-test.sh` | 只关屏不冻系统的超时息屏 |
   | `probe-*`、`audit.sh`、`final-state.sh`、`polish.sh` | 现场探测与收尾核验 |
 
-正式版脚本在仓库根目录的 `scripts/`（约 30 个母本，含 2026-12-16 补回的 thyme-settings/thyme-orient/ime-toggle/thyme-battery 与 5 个面板 `.desktop`）；这里的 `lab/` 是它们的中间形态（含已废弃的 `touchbridge.c`），保留是为了让「为什么最后是这套」可追溯。
+正式版脚本在仓库根目录的 `scripts/`（40+ 个文件，含 2026-12-16 真机复核后补回的 thyme-settings/thyme-orient/ime-toggle/thyme-files/thyme-battery/vib.c 与 8 个面板 launcher `.desktop`）；这里的 `lab/` 是它们的中间形态（含已废弃的 `touchbridge.c`），保留是为了让「为什么最后是这套」可追溯。
+
+> 同步原则（2026-12-16 实测后）：`desktop` 必须用 `dbus-run-session` 起会话（否则 GTK 应用收不到输入法切换）；`kbd-toggle` 读 `/etc/thyme-kbd-font`；`thyme-allsettings` 带 `GDK_DPI_SCALE=0.72`；`thyme-cast` 用 `-listen 127.0.0.1`。改脚本前先和手机 `/usr/local/bin/` 对一遍。

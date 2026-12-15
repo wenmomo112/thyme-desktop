@@ -48,7 +48,7 @@ ABL → boot_a(thyme-menu.img, v1 header)
 自写的那套只保留真正缺的部分（WiFi 因为没有 NetworkManager 才自己写）。
 
 - **窗口管理**：`xfwm4`，主题 `Default-xhdpi`，标题 16px，按钮布局 `|C`（手机上只留关闭键，双击标题最大化）
-- **面板**：`xfce4-panel` 底部 84px，`xfconf/xfce4-panel.xml` 里是 9 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 投屏 / 网 / 进程 / 全部设置，右侧 CPU+内存 双条 + 时钟 + 电量插件；12-14 终版截图实际只有 8 个汉字图标 + 时钟（缺电量/资源条），差异说明见 `docs/STATUS.md` 第 4 节
+- **面板**：`xfce4-panel` 底部 84px，8 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 投屏 / 网 / 全部设置，加右侧时钟。`xfconf/xfce4-panel.xml` 与 8 个 launcher `.desktop`、图标均按 2026-12-16 真机实测版同步（无电量/资源条；电量能力见 `docs/STATUS.md`）
 - **设置**：面板「设置」= 自写中心（WiFi 扫描连接、亮度、旋转、字号、输入法、息屏超时）；「全部设置」= `xfce4-settings-manager`（显示/键盘/外观/触摸/电源全套）
 - **文件**：`thunar`（单击打开、图标视图、缩略图），桌面项 `thyme-file.desktop`
 - **壁纸**：`feh --bg-fill` 铺 1080×2340 竖图
@@ -93,7 +93,7 @@ websockify --web /usr/share/novnc 6080 127.0.0.1:5901
 
 ```
 CPU     13%   内存 2160 / 11409 MB (19%)
-温度    43 C   电池 87% Discharging
+温度    43 C   电池 87% Discharging   # 12-13 探测时输出；12-16 真机无电池 power_supply 节点，电量显示为 ?
    1480    3.5    471976  qq
   23323    4.8    176476  Xorg
 ```
@@ -102,12 +102,13 @@ CPU     13%   内存 2160 / 11409 MB (19%)
 
 | 项 | 现状 |
 |---|---|
-| 触摸 / 按键 / 显示 / 背光 / 电池 / 温度 / WiFi / 视频硬解 | 已通 |
+| 触摸 / 按键 / 显示 / 背光 / 温度 / WiFi / 视频硬解 | 已通 |
+| 电池 / 充电状态 | **未通**：`/sys/class/power_supply` 只有 `tcpm-source-psy-*`，`pm8150b-battery` 驱动目录无绑定设备、没有 `capacity` 节点（2026-12-16 真机确认）；脚本已降级显示 `?`/未知 |
 | 移动网络 / SIM | **未通**：固件已从 Android 分区搬到 `/lib/firmware`，卡在高通 SCM/TZ 认证（`-22`），见 `docs/modem.md` |
 | 音频 | **未通**：只有 Loopback 声卡；CS35L41×2 与 wcd938x 已 probe，rxmacro/txmacro soundwire deferred probe |
 | 相机 | **未通（卡在起流）**：三颗 sensor 驱动已 bind、media 链路完整，但 `VIDIOC_STREAMON` 返回 Broken pipe、camcc 时钟全为 0，见 `docs/GAPS.md` |
 | 加速度/光线等传感器 | **未通**：`iio:device*` 只有 PMIC 的 ADC，I²C 上扫不到 sensor |
-| 振动马达 | **已通（用户态）**：`/root/vib` 走 AW8697 RTP（`0x04=0x42`，不写 GO），12-14 真机实测正常 |
+| 振动马达 | **已通（用户态）**：`/root/vib` 走 AW8697 RTP（`0x04=0x42`，不写 GO）；12-16 真机重编并验证（ID=0x97，SYSST=0x10，SYSCTRL=0x42），源码 `scripts/vib.c` |
 
 音频 / 相机 / 传感器 / 移动网络都在设备树 + 内核驱动层，装软件绕不过去；下一步逐项步骤见 `docs/KERNEL-NEXT.md`，当前状态总览见 `docs/STATUS.md`。
 
@@ -210,14 +211,15 @@ thyme-desktop-project/
 │   └── BACKUP.md              # 导出包缺的配置快照/rootfs/DTS 备份怎么补
 ├── xfconf/                    # XFCE 四通道母本：xsettings/xfwm4/thunar/panel/power
 ├── scripts/
-│   ├── desktop                # start/stop/restart/status/shot
+│   ├── desktop                # start/stop/restart/status（dbus-run-session 起桌面）
 │   ├── desktop-session        # 会话总入口（xfwm4→xfsettingsd→fcitx5→panel→screen-guard→投屏）
 │   ├── desktop-welcome        # 中文欢迎面板
 │   ├── thyme-settings         # GTK3 设置中心（亮度/WiFi/输入法/旋转/字号/息屏）
 │   ├── thyme-orient           # 四向旋转 + libinput 触摸矩阵
 │   ├── ime-toggle             # 中/英一键切换
 │   ├── thyme-battery          # 从 sysfs 读电量并显示（弹窗 / -t 打印）
-│   ├── thyme-term/kbd/settings/ime/web.desktop  # 面板 launcher 引用项
+│   ├── thyme-term/kbd/file/settings/ime/cast/web/allsettings.desktop  # 面板 8 个 launcher（真机版）
+│   ├── vib.c                  # /root/vib 源码：AW8697 RTP 振动（gcc -O2 -o /root/vib vib.c -lm）
 │   ├── thyme-scale            # 0~3 档统一改字号/面板高度/键盘字号
 │   ├── thyme-cast             # 投屏开关（x11vnc + websockify + noVNC）
 │   ├── thyme-taskman          # 任务管理器包装（窗口撑到 1020×1560）
@@ -258,6 +260,9 @@ apt-get install -y xserver-xorg-core xserver-xorg-video-modesetting \
 install -m755 scripts/* /usr/local/bin/
 install -m644 scripts/xorg.conf /etc/X11/xorg.conf
 mkdir -p /root/.config/xfce4/xfconf/xfce-perchannel-xml && cp xfconf/*.xml $_
+# 2b) 面板 launcher 条目与自定义图标（按 launcher-20..27 编号，真机 8 个）
+mkdir -p /usr/share/thyme/icons && install -m644 icons/a-*.png /usr/share/thyme/icons/
+# 每个 .desktop 放到 /root/.config/xfce4/panel/launcher-NN/（编号与 xfconf/xfce4-panel.xml 对应）
 # 3) 开机钩子
 install -m755 scripts/thyme-boot.sh /etc/thyme-boot.sh
 # 4) 启动桌面 + 投屏
@@ -332,7 +337,7 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 | 组件 | 用来干什么 | 项目链接 |
 |---|---|---|
 | **XFCE 4.18**（xfwm4 / xfce4-panel / thunar / xfce4-settings / xfce4-session / xfce4-power-manager / xfce4-notifyd / xfce4-terminal / exo / garcon / tumbler） | 桌面本体：窗口管理、底部面板、设置中心、文件管理器 | https://xfce.org · https://gitlab.xfce.org/xfce |
-| **xfce4-taskmanager** | 面板「进程」按钮 = 进程树/结束进程 | https://gitlab.xfce.org/apps/xfce4-taskmanager |
+| **xfce4-taskmanager** | 进程树/结束进程（终端 `thyme-taskman`；真机面板 8 个 launcher 里没有「进程」按钮） | https://gitlab.xfce.org/apps/xfce4-taskmanager |
 | **xfce4-systemload-plugin** | 面板右侧 CPU/内存双条 | https://gitlab.xfce.org/panel-plugins/xfce4-systemload-plugin |
 | **fcitx5 + fcitx5-chinese-addons（pinyin）** | 中文输入、中英切换（`fcitx5-remote -t`） | https://github.com/fcitx/fcitx5 · https://github.com/fcitx/fcitx5-chinese-addons |
 | **xvkbd** | 贴底虚拟键盘（1080×400，34px 字） | https://sourceforge.net/projects/xvkbd/ |
@@ -367,6 +372,12 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 - **`desktop`**：删掉废弃的 touchbridge 启动块（触控已交 udev+libinput）；停止逻辑与 XFCE 对齐；`pkill -f` 改用 `[d]` 写法防自杀。
 - **`thyme-hw`**：振动按 `/root/vib` 报可用，相机按 sensor 驱动绑定报“起流失败”，新增音频/移动网络探测，电池/温度取值加固。
 - **文档纠偏**：新增 `docs/STATUS.md`、`docs/KERNEL-NEXT.md`；重写 `docs/GAPS.md`、`docs/hardware.md`；更正本文与 `docs/ARCHITECTURE.md` 中相机/振动/音频/容器/启动菜单等过时结论。
+- **真机部署验证（COM5 / SSH 可用后）**：
+  - 发现 `/usr/local/bin/thyme-svc` 最后一行是 `esac\r`，dash 每 20 秒报 `Syntax error (expecting ")")`，守护从开机起就没跑；部署修复版后进程运行（`sh /usr/local/bin/thyme-svc run`，`once` 返回 0，日志出现 `守护启动`）。
+  - 发现手机 `/sys/class/power_supply` 只有 `tcpm-source-psy-*`（无 `capacity`），`pm8150b-battery` 驱动未绑定 → 电量/充电读不到；`desktop-welcome` 输出 `电量 : ?%`，`thyme-sysinfo` 显示 `电池 ?% 未知`，`thyme-battery -t` 报未找到节点。
+  - 发现 `/root/vib` 在重做根后丢失；用 `scripts/vib.c` 在手机上 `gcc` 重编并实测：CHIPID=0x97、RTP 期间 SYSST=0x10/SYSCTRL=0x42、`/root/vib` 返回 0。
+  - 仓库脚本改为与真机版逐字对齐：`desktop`（dbus-run-session）、`kbd-toggle`（读 `/etc/thyme-kbd-font`）、`thyme-allsettings`（`GDK_DPI_SCALE=0.72`）、`thyme-cast`（`-listen 127.0.0.1`）、`screen-guard`、`thyme-powerkey`、新增 `thyme-files` 与 `vib.c`；`xfconf/*.xml` 与 8 个 launcher `.desktop`、图标 `icons/a-*.png` 取自真机。
+  - 真机上 `thyme-hw` 复核：音频仅 Loopback、相机三颗 sensor 已 bind 但起流失败、传感器仅 PMIC ADC、无 WWAN、振动可用、温度 29C；`thyme-svc` 修复版运行正常。
 
 ### 2026-12-14
 

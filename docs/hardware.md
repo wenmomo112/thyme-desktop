@@ -9,14 +9,15 @@
 |---|---|---|
 | 触摸 / 按键 | **已通** | `/dev/input/event3` = `fts`（绝对坐标 1080×2340），`gpio-keys`、`pm8941_pwrkey`、`pm8941_resin` |
 | 显示 / 背光 | **已通** | `DSI-1 1080×2340@90Hz`，背光 `ae94000.dsi.0`（0..2047） |
-| 电池 / 温度 | **已通（sysfs）** | `pm8150b-battery` 有 `capacity`/`status`；温度用 `thermal_zone*`。面板电量插件依赖 UPower，本根没有 systemd/upower，电量显示见 `docs/STATUS.md` 第 7 项 |
+| 温度 | **已通（sysfs）** | `thermal_zone*` 可读（12-16 真机 29C） |
+| **电池 / 充电** | **未通** | 12-16 真机：`/sys/class/power_supply` 只有 `tcpm-source-psy-*`；`pm8150b-battery` 驱动目录无绑定设备、无 `capacity` 节点；`/battery` 是 `simple-battery` 描述节点 |
 | WiFi | **已通** | `ath11k` + `wpa_supplicant`，5GHz |
 | 蓝牙 | **已通（控制器 UP）** | 12-13 盘点 `hci0 UP RUNNING`，QCA6390 固件加载完成；用户态配对/音频未验证 |
 | 视频硬解 | **已通** | `qcom-iris` 编解码器（`/dev/video0,1` 是 Venus，不是相机） |
 | **音频** | **未通** | 只有 Loopback 声卡；CS35L41×2 功放与 wcd938x codec 已 probe，但 rxmacro/txmacro soundwire deferred probe（缺 pinctrl/时钟） |
 | **相机** | **未通（卡在起流）** | 三颗 sensor 驱动都 bind，media 拓扑完整；但 `VIDIOC_STREAMON` = Broken pipe，camcc 相机时钟全 0 |
 | **传感器**（加速度/光线/磁力计） | **未通** | `iio:device*` 只有 PMIC 的三个 ADC；I²C 总线上扫不到 sensor |
-| **振动** | **已通（用户态）** | `/root/vib [Hz] [ms] [幅]`，AW8697 走 RTP（`0x04=0x42`，不写 GO）；12-14 05:00 实测正常。内核没有 `timed_output` 节点 |
+| **振动** | **已通（用户态）** | `/root/vib [Hz] [ms] [幅]`，AW8697 走 RTP（`0x04=0x42`，不写 GO）；12-16 真机用 `scripts/vib.c` 重编并验证（CHIPID=0x97、SYSST=0x10、SYSCTRL=0x42）。内核没有 `timed_output` 节点 |
 | **蜂窝 / SIM** | **未通** | 内核配置齐、固件已搬进 `/lib/firmware`，PIL 固件 `-22` 卡在 SCM/TZ 校验；详见 `docs/modem.md` |
 
 ## 逐项说明
@@ -37,9 +38,15 @@
 - `/sys/bus/iio/devices` 只有 PMIC ADC。加速度/光线/磁力计挂在 I²C/SPI 上，主线的 DTS 没有对应节点（或总线没打开）。
 - 要真正补上，需要从 Android 的 vendor DTBO（导出包 `04-系统备份/dtbo_a.img`，构建机的 `dts/thyme_overlay.dts`、`dts/vendor_boot.dts` 可直接反编译参考）里找出 sensor 节点，再移植到主线 DTS 重编 boot。
 
+### 电池 / 充电
+- 12-16 真机：`/sys/class/power_supply/` 只有 `tcpm-source-psy-c440000.spmi:pmic@2:typec@1500`，没有 `capacity`/`status`/`voltage_now` 可读的电池节点。
+- `/sys/bus/platform/drivers/pm8150b-battery/` 只有 `bind/uevent/module`，没有绑定设备；`/sys/bus/platform/devices/battery` 的 OF compatible 是 `simple-battery`（只是电池参数描述，不是电量计）。`c440000.spmi:pmic@2:charger@1000` 也没有 driver 绑定。
+- 结果：电量百分比、充电状态、电流/电压都读不到；`thyme-svc`/`thyme-sysinfo`/`thyme-hw`/`desktop-welcome` 与 `thyme-battery` 只能降级显示 `?` 或“未找到节点”。修复要在 DT/驱动层补充电器与电量计节点，见 `docs/KERNEL-NEXT.md` 第 5 节。
+
 ### 振动
 - 内核里 `pm8xxx-vibrator` / `pwm-vibra` 的节点不是工作路径；实际可用的路径是 12-14 固化的 `/root/vib` 工具：写 `0x04=0x42`（RTP）后灌样，**不要写 `0x05 GO`**（100ms 内回 `0x43`、不振）。
 - `thyme-hw` 已改为：检测到可执行 `/root/vib` 即报“可用（用户态工具）”，不再只找 `timed_output`。
+- 12-16 复核：`/root/vib` 在重做根后曾丢失，用仓库 `scripts/vib.c` 在手机上 `gcc -O2 -o /root/vib scripts/vib.c -lm` 重新编出，运行返回 0、寄存器状态与 12-14 一致；已恢复到 `/root/vib`。
 
 ### 蜂窝 / SIM
 - 见 `docs/modem.md`：内核 QRTR/WWAN/MHI/remoteproc 齐、固件齐，卡在 `qcom_q6v5_pas: error -22`（SCM/TZ 认证）。

@@ -1,7 +1,8 @@
 #!/bin/sh
 # thyme-allsettings —— 打开 XFCE 设置管理器，并把它撑到适合手指操作的大小
 export DISPLAY=:0
-setsid xfce4-settings-manager >/tmp/allsettings.log 2>&1 &
+# 设置管理器是固定网格图标，字号太大会把标签截断；单进程缩一下 DPI
+GDK_DPI_SCALE=0.72 setsid xfce4-settings-manager >/tmp/allsettings.log 2>&1 &
 i=0
 while [ $i -lt 12 ]; do
   sleep 0.5

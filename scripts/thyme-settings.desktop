@@ -1,9 +1,7 @@
 [Desktop Entry]
 Type=Application
-Version=1.0
 Name=设置
 Exec=/usr/local/bin/thyme-settings
-Icon=preferences-system
+Icon=/usr/share/thyme/icons/a-set.png
 Terminal=false
-Categories=Settings;
 StartupNotify=false

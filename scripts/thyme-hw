@@ -104,7 +104,13 @@ echo "--- 其他已有 ---"
 INPUTS=$(for d in /sys/class/input/event*; do cat $d/device/name 2>/dev/null; done | tr '\n' ' ')
 ok "输入设备：${INPUTS:-无}"
 ok "背光 /sys/class/backlight/$(ls /sys/class/backlight/ | head -1)"
-ok "电池 $(battery_pct || echo '?')%  温度 $(temp_c || echo '?')C"
+BAT=$(battery_pct); TC=$(temp_c)
+if [ -n "$BAT" ]; then
+  ok "电池 ${BAT}%  温度 ${TC:-?}C"
+else
+  no "没有可用的电池 power_supply 节点（pm8150b-battery 驱动未绑定，电量/充电状态读不到）"
+  ok "温度 ${TC:-?}C"
+fi
 ok "WiFi $(iw dev wlan0 link 2>/dev/null | sed -n 's/\tSSID: //p' | head -1)"
 ok "视频硬件编解码 qcom-iris（可用于 H.264 硬解播放）"
 echo

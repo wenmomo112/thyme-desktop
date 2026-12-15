@@ -1,7 +1,7 @@
 #!/bin/sh
-# 空闲息屏守护：到点熄屏（背光归零 + DPMS off），内存、进程、容器全部保持运行
+# 只做两件事：背光归零 + DPMS off；内存、进程、容器全部保持运行
 # 亮度以 /run/thyme-brightness 为准（设置中心改亮度会写这里），唤醒时恢复用户设的值
-# 投屏中（/run/thyme-cast-active 存在 且 ss 里真有观看端）不再自动息屏
+# 投屏中（/run/thyme-cast-active 存在）不再自动息屏
 BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
 LOG=/tmp/screen-guard.log
 [ -f /etc/thyme-screen.conf ] && . /etc/thyme-screen.conf
@@ -12,7 +12,7 @@ MAXBR=2047
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
-# 只在"真有观看端连着"时才算投屏中；没有客户端就照常熄屏
+# 只在“真有观看端连着”时才算投屏中；没有客户端就照常熄屏
 cast_busy() {
 	[ -f /run/thyme-cast-active ] || return 1
 	if command -v ss >/dev/null 2>&1; then

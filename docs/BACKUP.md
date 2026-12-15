@@ -30,6 +30,9 @@ scp -i build/thyme_key root@192.168.1.91:/root/bk/thyme-config-$STAMP.* .
 
 > 注意：`thyme-config-*.tgz` 会带上 `/root/.ssh/authorized_keys`、`wpa.conf` 等，按凭据级别保管；
 > 桌面脚本在 `/usr/local/bin/thyme-*`，`/root/.config/xfce4` 是面板/窗口配置，这些正是旧快照缺的。
+>
+> 2026-12-16 真机复核：`/root/vib` 在重做根后丢失，已用仓库 `scripts/vib.c` 在手机上重编恢复；
+> 本轮部署前的设备备份在手机 `/root/bk/pre-20261216/`（`usr-local-bin.tgz`、`xfce4-config.tgz`、`X11/`、`thyme-boot.sh`）。
 
 ## 2. 完整 rootfs 镜像（可选，按需）
 

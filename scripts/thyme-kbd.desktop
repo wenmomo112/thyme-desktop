@@ -1,9 +1,7 @@
 [Desktop Entry]
 Type=Application
-Version=1.0
 Name=键盘
 Exec=/usr/local/bin/kbd-toggle
-Icon=input-keyboard
+Icon=/usr/share/thyme/icons/a-kbd.png
 Terminal=false
-Categories=Utility;
 StartupNotify=false

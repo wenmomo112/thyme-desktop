@@ -1,9 +1,7 @@
 [Desktop Entry]
 Type=Application
-Version=1.0
 Name=浏览器
 Exec=epiphany-browser
-Icon=web-browser
+Icon=/usr/share/thyme/icons/a-web.png
 Terminal=false
-Categories=Network;WebBrowser;
 StartupNotify=false

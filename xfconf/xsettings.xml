@@ -6,26 +6,45 @@
     <property name="IconThemeName" type="string" value="Adwaita"/>
     <property name="DoubleClickTime" type="int" value="800"/>
     <property name="DoubleClickDistance" type="int" value="90"/>
+    <property name="DndDragThreshold" type="empty"/>
     <property name="CursorBlink" type="bool" value="true"/>
     <property name="CursorBlinkTime" type="int" value="600"/>
-  </property>
-  <property name="Gtk" type="empty">
-    <property name="FontName" type="string" value="DejaVu Sans 18"/>
-    <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 15"/>
-    <property name="IMModule" type="string" value="fcitx"/>
-    <property name="DecorationLayout" type="string" value="icon:close"/>
-    <property name="DialogsUseHeader" type="bool" value="true"/>
-    <property name="TitlebarFontName" type="string" value="DejaVu Sans Bold 16"/>
-    <property name="ToolbarStyle" type="string" value="GTK_TOOLBAR_ICONS"/>
-    <property name="ShowInputMethodMenu" type="bool" value="true"/>
-    <property name="ShowUnicodeMenu" type="bool" value="false"/>
+    <property name="SoundThemeName" type="empty"/>
+    <property name="EnableEventSounds" type="empty"/>
+    <property name="EnableInputFeedbackSounds" type="empty"/>
   </property>
   <property name="Xft" type="empty">
     <property name="DPI" type="int" value="140"/>
     <property name="Antialias" type="int" value="1"/>
+    <property name="Hinting" type="empty"/>
     <property name="HintStyle" type="string" value="hintnone"/>
     <property name="RGBA" type="string" value="rgb"/>
     <property name="Resolution" type="int" value="140"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <property name="CanChangeAccels" type="empty"/>
+    <property name="ColorPalette" type="empty"/>
+    <property name="FontName" type="string" value="DejaVu Sans 18"/>
+    <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 15"/>
+    <property name="IconSizes" type="empty"/>
+    <property name="KeyThemeName" type="empty"/>
+    <property name="ToolbarStyle" type="string" value="GTK_TOOLBAR_ICONS"/>
+    <property name="ToolbarIconSize" type="empty"/>
+    <property name="MenuImages" type="empty"/>
+    <property name="ButtonImages" type="empty"/>
+    <property name="MenuBarAccel" type="empty"/>
+    <property name="CursorThemeName" type="empty"/>
+    <property name="CursorThemeSize" type="empty"/>
+    <property name="DecorationLayout" type="string" value=":close"/>
+    <property name="DialogsUseHeader" type="bool" value="true"/>
+    <property name="TitlebarMiddleClick" type="empty"/>
+    <property name="IMModule" type="string" value="fcitx"/>
+    <property name="TitlebarFontName" type="string" value="DejaVu Sans Bold 16"/>
+    <property name="ShowInputMethodMenu" type="bool" value="true"/>
+    <property name="ShowUnicodeMenu" type="bool" value="false"/>
+  </property>
+  <property name="Gdk" type="empty">
+    <property name="WindowScalingFactor" type="empty"/>
   </property>
   <property name="Xcursor" type="empty">
     <property name="Theme" type="string" value="Adwaita"/>

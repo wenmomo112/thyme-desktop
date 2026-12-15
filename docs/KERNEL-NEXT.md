@@ -96,7 +96,32 @@ v4l2-ctl -d /dev/video2 --set-fmt-video=width=3008,height=2256 --stream-mmap --s
 3. 确认内核 `CONFIG_IIO` 下对应芯片驱动已启用（如 `ls /sys/bus/iio/devices` 有新设备）。
 4. 用户态：`iio-sensor-proxy` + 桌面旋转 hook，或由 `thyme-orient` 读取方向事件。
 
-## 5. 安全收尾（用户态，成本低）
+## 5. 电池 / 充电（电量计与充电器节点）
+
+**现状（2026-12-16 真机）**：`/sys/class/power_supply` 只有 `tcpm-source-psy-*`；`/sys/bus/platform/drivers/pm8150b-battery/` 只有 `bind/uevent/module`、没有绑定设备；`/sys/bus/platform/devices/battery` 的 compatible 是 `simple-battery`（参数描述，不是电量计）；`charger@1000` 也没有 driver 绑定。电量/充电状态完全读不到。
+
+**检查命令**
+```sh
+ls -l /sys/class/power_supply/
+ls -l /sys/bus/platform/drivers/pm8150b-battery/
+ls /sys/bus/platform/devices | grep -iE 'batt|charg|pm8150'
+cat /sys/bus/platform/devices/battery/uevent
+dmesg | grep -iE 'pm8150b|battery|charger|qpnp|fuel'
+```
+
+**改哪里**
+- 对照上游 `sm8250.dtsi` 与同 SoC 机型：在 `c440000.spmi/pmic@2` 下补齐 `charger@1000` 与电量计（`compatible` 以 `drivers/power/supply/qcom_battmgr` / `pm8150b` 源码为准，例如 `qcom,pm8150b-battery`；分清 `simple-battery` 只是 `/battery` 参数节点）的 DT 节点、reg、中断、io-channels。
+- 核对内核配置：`pm8150b_bat` 模块已在（driver 目录存在 `module` 软链），但仍需确认 charger/fuel gauge 所需驱动与依赖都启用。
+- 绑定成功标志：`/sys/class/power_supply/` 出现带 `capacity`/`status` 的节点，`/sys/bus/platform/drivers/pm8150b-battery/` 出现设备软链。
+
+**验收**
+```sh
+for d in /sys/class/power_supply/*; do echo "$d: $(cat $d/capacity 2>/dev/null) $(cat $d/status 2>/dev/null)"; done
+thyme-battery -t
+```
+目前用户态脚本已做降级（`?` / 未找到节点），绑定成功后无需改脚本即可显示。
+
+## 6. 安全收尾（用户态，成本低）
 
 - 锁屏：装 `light-locker` 或 `slock`，与电源键/自动熄屏状态联动（注意本根没有 systemd/logind，需要单独确认 D-Bus 依赖）。
 - USB 串口 root shell：当前是 init 阶段 `configfs` 建的 CDC-ACM 直接 exec shell，插上即免密 root。建议改成 `gettyle`/`login` 包裹，或在锁屏后禁用；同时确认 sshd 仅公钥登录。

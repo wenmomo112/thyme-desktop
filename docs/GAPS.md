@@ -14,7 +14,8 @@
 | 息屏 | 背光 + DPMS，不动内存/CPU | 需求定制，取舍合理 |
 | 电源键 / 电源菜单 | 短按切屏、长按弹菜单 | 状态机 + 抖动窗口，实测 |
 | 网络 | WiFi6 5GHz + 静态 IP + SSH | 实测稳定 |
-| 振动 | `/root/vib`（AW8697 RTP） | 12-14 真机实测能振 |
+| 振动 | `/root/vib`（AW8697 RTP） | 12-16 在真机上重编并验证（ID=0x97，SYSST=0x10/SYSCTRL=0x42），源码 `scripts/vib.c` |
+| 服务巡检 | `thyme-svc` | 12-16 真机修复（旧文件末尾带 CR 导致 dash 语法错误，守护从未跑起来），修复版已验证常驻 |
 | 视频硬解 | qcom-iris | `/dev/video0,1` |
 
 ## 2. 明显缺口（按影响排序）
@@ -28,7 +29,7 @@
 | 5 | **无移动网络 / SIM** | 不能通话/短信/移动数据 | PIL 固件 `-22` 卡在 SCM/TZ；可走 esoc/Sahara 路线或未签名固件；ModemManager/libqmi 未装 |
 | 6 | **无传感器** | 不能自动旋转/抬手亮屏/环境光 | iio 只有 PMIC ADC；DT 补 sensor 总线与节点 |
 | 7 | **无 systemd 单元 / OTA** | 服务靠 shell + 20s 轮询；每次重启手动选启动项；升级只能重刷 | 迁移 systemd 或轻量 init；做 A/B 或 rsync 差量 |
-| 8 | **电量显示不完整** | 面板没有电量百分比/CPU 内存条；欢迎页曾显示空值 | 脚本取值已修（找第一个带 capacity 的节点 + `thyme-battery`）；面板插件依赖 UPower，本根无 systemd/upower，待真机确认或改用自绘指示 |
+| 8 | **电量 / 充电状态读不到** | 面板没有电量百分比/CPU 内存条；欢迎页曾显示空值 | 12-16 真机确认：`/sys/class/power_supply` 只有 `tcpm-source-psy-*`，`pm8150b-battery` 驱动未绑定、无 `capacity` 节点。脚本已做降级显示（`?` / 未找到节点 + `thyme-battery`）；根因在内核 DT/驱动层，需补充电器与电量计节点 |
 | 9 | **无应用生态** | 没有手机 App，只能用桌面程序 | 属定位选择：当随身 Linux 服务器/DevBox 可接受 |
 | 10 | **纯 X 程序打不了中文** | `xterm` 等输入法失效 | 装 `fcitx5-frontend-xim` 或全面转向 GTK/Qt 应用 |
 | 11 | **USB 存储不可用** | `g_mass_storage` probe -22 | 未做 |
@@ -59,3 +60,11 @@
 - `sound` / `soundwire` / `codec` 在 12-13 的 dmesg 里 deferred probe：`wait for supplier .../i2s2-active-state`、`rxmacro not ready`、`txmacro not ready`、`va_macro: unable to get macro clock`。
 - CS35L41 功放 ×2（i2c-3 0x40/0x42）与 wcd938x codec 已 probe；`/dev/snd` 存在但声卡只有 Loopback。
 - 需要 DT 补 pinctrl（rx/tx-swr-active-state、i2s2 active）/时钟，再补 ASoC machine driver + UCM；步骤见 `docs/KERNEL-NEXT.md`。
+
+## 7. 2026-12-16 真机复核补记
+
+- **面板**：真机是 8 个 launcher（终/键/文/设置/中英/投屏/网/全部设置）+ 时钟；仓库 `xfconf/xfce4-panel.xml`、8 个 `.desktop`、`icons/a-*.png` 已按真机同步。
+- **脚本分叉**：`desktop`（`dbus-run-session`）、`kbd-toggle`（读 `/etc/thyme-kbd-font`）、`thyme-allsettings`（`GDK_DPI_SCALE=0.72`）、`thyme-cast`（`-listen 127.0.0.1`）等以真机版为准，仓库已同步；`thyme-files`、`vib.c` 已收回仓库。
+- **电池**：没有电量计/充电器 `power_supply` 节点；`pm8150b-battery` 驱动目录无绑定设备，`/battery` 是 `simple-battery` 描述节点。电量显示只能降级，等内核补齐（见 `docs/KERNEL-NEXT.md` 第 5 节）。
+- **相机**：thyme-hw 现场确认三颗 sensor 驱动已 bind（s5khmx、s5k3t2、ov13b10），其余同第 5 节。
+- **服务巡检**：旧 `/usr/local/bin/thyme-svc` 末尾 `esac\r` 导致语法错误、守护未运行；已替换为修复版并验证 `once` 返回 0、常驻进程存在。

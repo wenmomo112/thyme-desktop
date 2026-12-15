@@ -1,0 +1,23 @@
+#!/bin/sh
+# thyme-files —— 触摸友好的文件管理器入口（pcmanfm）
+export DISPLAY=:0
+
+# 单点打开、显示隐藏文件、图标视图，适合手指操作
+mkdir -p /root/.config/pcmanfm/default
+cat > /root/.config/pcmanfm/default/pcmanfm.conf <<'EOF'
+[config]
+single_click=1
+bm_open_method=0
+
+[ui]
+view_mode=icon
+show_side_pane=0
+EOF
+
+# 首次打开给两个便于触摸的快捷入口
+mkdir -p /root/.config/pcmanfm/default
+if [ ! -f /root/.config/pcmanfm/default/places ]; then
+  :
+fi
+
+exec pcmanfm --no-desktop /root
