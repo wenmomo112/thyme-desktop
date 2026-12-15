@@ -45,28 +45,30 @@ ABL
                          ├─ 4) sshd（mkdir /run/sshd + ssh-keygen -A）
                          ├─ 5) desktop start
                          ├─ 6) chronyd（无 RTC，必须校时）
-                         ├─ 7) thyme-svc run（20s 巡检）
-                         └─ 8) udevd + udevadm trigger（libinput 依赖）
+                         ├─ 7) thyme-svc run（20s 巡检；Docker 为可选）
+                         ├─ 8) udevd + udevadm trigger（libinput 依赖）
+                         ├─ 9) thyme-powersave（CPU 核数调度）
+                         └─ 10) thyme-powerkey + screen-guard（电源键/空闲熄屏）
 ```
 
 ## 4. 为什么用 CDC-ACM 而不是 adb
 
 作者 init 的 initramfs 阶段没有 adb 守护，Android 的 adbd 也不存在。用 configfs 自建一个 ACM gadget，代价是几行 echo，收益是**任何一台装了通用串口驱动的机器插上线就有 root shell**，不依赖 adb 版本、不需要 udev 规则。串口名固定为 `THYMEDBG01`，Windows 侧稳定落在 COM5。
 
-## 5. 桌面进程树
+## 5. 桌面进程树（XFCE 版，2026-12-16 对齐）
 
 ```
 desktop start
  └─ Xorg -config /etc/X11/xorg.conf -logfile /tmp/xorg.log -noreset :0
-     └─ dbus-run-session -- /usr/local/bin/desktop-session
-         ├─ xsetroot -solid
-         ├─ openbox
-         ├─ feh --bg-fill /usr/share/thyme/wall.png
+     └─ desktop-session（由 desktop 以 env DISPLAY=:0 启动）
+         ├─ xfwm4
+         ├─ thyme-orient（恢复方向 + libinput 触摸矩阵）
+         ├─ xfsettingsd
          ├─ fcitx5 -d --replace
-         ├─ tint2
+         ├─ xfce4-panel + xfce4-power-manager
          ├─ screen-guard（背光 + DPMS）
-         ├─ xfce4-terminal --geometry=104x27+20+40 --command=desktop-welcome
-         └─ sleep 3 → fcitx5-remote -o / -s pinyin
+         ├─ thyme-cast（x11vnc + websockify，可关）
+         └─ xfce4-terminal --command=desktop-welcome
 ```
 
 `dbus-run-session` 是必须的：fcitx5 与 GTK 应用要共享 session bus 才能收到 IM 切换。
@@ -100,8 +102,10 @@ fts: Applying InputClass "libinput touchscreen catchall"
 | 无线 | ath11k，wlan0，WiFi6 5GHz 5180MHz |
 | 蓝牙 | hci0 UP |
 | 按键 | `gpio-keys`(event2)、`pm8941_pwrkey`(event0)、`pm8941_resin`(event1) |
-| 音频 | 仅 `Loopback` 声卡（无真实 codec） |
-| 相机 | `/dev/video0`、`/dev/video1` 存在，无用户态栈 |
+| 音频 | 仅 `Loopback` 声卡；CS35L41×2 / wcd938x 已 probe，rx/tx macro soundwire deferred probe |
+| 相机 | 三颗 sensor 驱动已 bind；camss/VFE 起流失败（camcc 时钟为 0），无用户态相机程序 |
+| 振动 | 用户态 `/root/vib` 可用（AW8697 RTP）；内核无 timed_output 节点 |
+| 移动网络 | modem 固件卡在 SCM/TZ `-22`，`/sys/class/wwan` 为空 |
 | 模块 | 0（全部 built-in） |
 
 ## 8. 重启的唯一路径
@@ -110,7 +114,7 @@ fts: Applying InputClass "libinput touchscreen catchall"
 
 1. 长按电源 12~15 秒断电
 2. 出现 `Xiaomi 10S Boot Menu`
-3. 音量键选第 1 项 `Ubuntu 26.04 LTS [ubuntu-rootfs /dev/sda35]`
+3. 音量键选第 2 项 `Ubuntu 26.04 LTS [ubuntu-rootfs /dev/sda35]`（第 1 项 sda29 救援根不可用）
 4. 按电源确认
 
 如果担心 `slot-unbootable`，先 `fastboot --set-active=a`。

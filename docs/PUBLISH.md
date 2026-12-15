@@ -66,7 +66,7 @@
 
 仓库里有 `desktop` / `desktop-session` / `thyme-svc` / `screen-guard` / `thyme-boot.sh` 全套脚本、xorg.conf、tint2 配置，以及四篇文档（启动链、触控排查全过程、电源与屏幕、差距清单）。
 
-⚠️ 风险提示：根文件系统在 `userdata`，`fastboot -w` 或刷官方包会直接抹掉；`boot_a` 刷错就回 fastboot，务必先备份可用镜像。重启只能长按电源 12~15 秒，再在 Boot Menu 选第 1 项。
+⚠️ 风险提示：根文件系统在 `userdata`，`fastboot -w` 或刷官方包会直接抹掉；`boot_a` 刷错就回 fastboot，务必先备份可用镜像。重启只能长按电源 12~15 秒，再在 Boot Menu **选第 2 项**（sda35 `ubuntu-rootfs`；第 1 项 sda29 救援根不可用）。
 
 ---
 

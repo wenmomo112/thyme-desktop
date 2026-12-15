@@ -33,7 +33,7 @@ struct input_event { struct timeval time(16B); uint16 type; uint16 code; int32 v
 - `type==EV_KEY && code==KEY_POWER`
 - 按下记时刻，抬起算时长：
   - **< 2.0s → 短按**：`thyme-screen toggle`（熄屏/亮屏）
-  - **≥ 2.0s → 长按**：拉起 `xfce4-session-logout`（XFCE 自带的中文电源菜单：关机/重启/注销/锁定）
+- **≥ 2.0s → 长按**：拉起自建 `thyme-powermenu`（zenity 四项：熄屏/亮屏、重启桌面、重启手机、关机；旧版 `xfce4-session-logout` 依赖 dbus-launch，已弃用）
 
 按键在**抬起**时才判定，所以长按不会在按住过程中误触发；`pm8941` 不上报 autorepeat，也不需要处理 repeat。
 

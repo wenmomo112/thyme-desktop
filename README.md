@@ -37,7 +37,7 @@ ABL → boot_a(thyme-menu.img, v1 header)
     → 扫描块设备 ext4 + 读 /etc/os-release
     → switch_root root=/dev/sda35 init=/sbin/init
     → 我们的 /usr/sbin/init（configfs 建 CDC-ACM gadget，shell 落到 /dev/ttyGS0）
-    → setsid sh /etc/thyme-boot.sh（开机钩子，8 段）
+    → setsid sh /etc/thyme-boot.sh（开机钩子，10 段）
 ```
 
 `/usr/sbin/init` 里的 CDC-ACM gadget 是这套方案的生命线：手机插 USB 就是 `USB\VID_1D6B&PID_0104\THYMEDBG01` → Windows 上出现 **COM5**，`root@thyme:/#` 直接可用，不需要 adb。
@@ -48,7 +48,7 @@ ABL → boot_a(thyme-menu.img, v1 header)
 自写的那套只保留真正缺的部分（WiFi 因为没有 NetworkManager 才自己写）。
 
 - **窗口管理**：`xfwm4`，主题 `Default-xhdpi`，标题 16px，按钮布局 `|C`（手机上只留关闭键，双击标题最大化）
-- **面板**：`xfce4-panel` 底部 84px，9 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 投屏 / 网 / 进程 / 全部设置，右侧 CPU+内存 双条 + 时钟 + 电量
+- **面板**：`xfce4-panel` 底部 84px，`xfconf/xfce4-panel.xml` 里是 9 个启动器 —— 终 / 键 / 文 / 设置 / 中英 / 投屏 / 网 / 进程 / 全部设置，右侧 CPU+内存 双条 + 时钟 + 电量插件；12-14 终版截图实际只有 8 个汉字图标 + 时钟（缺电量/资源条），差异说明见 `docs/STATUS.md` 第 4 节
 - **设置**：面板「设置」= 自写中心（WiFi 扫描连接、亮度、旋转、字号、输入法、息屏超时）；「全部设置」= `xfce4-settings-manager`（显示/键盘/外观/触摸/电源全套）
 - **文件**：`thunar`（单击打开、图标视图、缩略图），桌面项 `thyme-file.desktop`
 - **壁纸**：`feh --bg-fill` 铺 1080×2340 竖图
@@ -104,11 +104,12 @@ CPU     13%   内存 2160 / 11409 MB (19%)
 |---|---|
 | 触摸 / 按键 / 显示 / 背光 / 电池 / 温度 / WiFi / 视频硬解 | 已通 |
 | 移动网络 / SIM | **未通**：固件已从 Android 分区搬到 `/lib/firmware`，卡在高通 SCM/TZ 认证（`-22`），见 `docs/modem.md` |
-| 相机 | **未通**：`/dev/video0,1` 是 Venus 编解码器，设备树无 CAMSS/CSI/sensor |
+| 音频 | **未通**：只有 Loopback 声卡；CS35L41×2 与 wcd938x 已 probe，rxmacro/txmacro soundwire deferred probe |
+| 相机 | **未通（卡在起流）**：三颗 sensor 驱动已 bind、media 链路完整，但 `VIDIOC_STREAMON` 返回 Broken pipe、camcc 时钟全为 0，见 `docs/GAPS.md` |
 | 加速度/光线等传感器 | **未通**：`iio:device*` 只有 PMIC 的 ADC，I²C 上扫不到 sensor |
-| 振动马达 | **未通**：内核编了 `PM8XXX_VIBRATOR`/`PWM_VIBRA`，设备树没有对应节点，驱动没绑定 |
+| 振动马达 | **已通（用户态）**：`/root/vib` 走 AW8697 RTP（`0x04=0x42`，不写 GO），12-14 真机实测正常 |
 
-这三样都在设备树 + 内核驱动层，装软件绕不过去；要补得改 DTS 重编内核，属于下一期 kernel 工作。
+音频 / 相机 / 传感器 / 移动网络都在设备树 + 内核驱动层，装软件绕不过去；下一步逐项步骤见 `docs/KERNEL-NEXT.md`，当前状态总览见 `docs/STATUS.md`。
 
 **电源键 / 熄屏 / 清理 / 省电**（`docs/screen-power.md`）——见第 5 节。
 
@@ -153,9 +154,9 @@ udevadm info -n /dev/input/event3 | grep ID_INPUT_TOUCHSCREEN   # → 1
 
 ## 4. 服务常驻：一台会自我修复的手机服务器
 
-- `dockerd` + 两个容器（`snowluma` / `astrbot`），全部 `network_mode=host`（内核缺 `xt_addrtype`，iptables/bridge 不可用，只能 host 网络），`restart=unless-stopped`
-- `/usr/local/bin/thyme-svc`：20 秒一轮巡检 `wifi / sshd / dockerd / 容器 / 桌面 / 屏幕守护`，缺谁拉谁，日志 `/tmp/thyme-svc.log`
-- 开机钩子 `/etc/thyme-boot.sh` 共 8 段：wlan0 → wpa_supplicant（5G 优先，失败退 2.4G）→ 静态 IP/路由/DNS → sshd → 桌面 → chrony（**无 RTC，必须开机校时**）→ thyme-svc → udevd
+- 12-13 曾部署 `dockerd` + 两个容器（`snowluma` / `astrbot`，`network_mode=host`）；**12-14 重做根分区后已不存在，docker/podman 未安装**（以工作日志为准）
+- `/usr/local/bin/thyme-svc`：20 秒一轮巡检 `wifi / sshd / 桌面`，Docker 变为可选（检测到 `dockerd`+`docker` 才管容器），日志 `/tmp/thyme-svc.log`
+- 开机钩子 `/etc/thyme-boot.sh` 共 10 段：wlan0 → wpa_supplicant（5G 优先，失败退 2.4G）→ 静态 IP/路由/DNS → sshd → 桌面 → chrony（**无 RTC，必须开机校时**）→ thyme-svc → udevd → thyme-powersave → thyme-powerkey/screen-guard
 
 ## 5. 电源键、熄屏与省电
 
@@ -168,7 +169,7 @@ udevadm info -n /dev/input/event3 | grep ID_INPUT_TOUCHSCREEN   # → 1
 | 动作 | 结果 |
 |---|---|
 | 短按 < 2.0s | 熄屏 / 亮屏（`thyme-screen toggle`） |
-| 长按 ≥ 2.0s | `xfce4-session-logout` 电源菜单（关机/重启/注销/锁定，中文） |
+| 长按 ≥ 2.0s | 自建 `thyme-powermenu` 菜单（zenity 四项：熄屏/亮屏、重启桌面、重启手机、关机） |
 
 抬起时才判定，长按不会误触发；用 `/dev/uinput` 造虚拟电源键做了端到端自测（`scripts/pk-selftest.py`）。
 
@@ -201,14 +202,22 @@ thyme-desktop-project/
 │   ├── xfce-and-cast.md       # 桌面栈迁移到 XFCE + 投屏协议选型与实现
 │   ├── monitor.md             # 进程管理与 CPU/内存/温度查看
 │   ├── zh-cn.md               # 把整个桌面切成中文（含 dpkg 删 .mo 的坑）
-│   ├── hardware.md            # 相机/传感器/振动的真机探测结论
+│   ├── hardware.md            # 音频/相机/传感器/振动/蜂窝的真机探测结论
 │   ├── modem.md               # 移动网络/SIM：固件落位与 SCM -22 卡点
-│   └── GAPS.md                # 与成熟移动 Linux 的差距清单
+│   ├── GAPS.md                # 与成熟移动 Linux 的差距清单（2026-12-16 版）
+│   ├── STATUS.md              # 当前状态总览：真机可用项/缺口/包内不一致
+│   ├── KERNEL-NEXT.md         # 音频/相机/蜂窝/传感器的下一步内核工作
+│   └── BACKUP.md              # 导出包缺的配置快照/rootfs/DTS 备份怎么补
 ├── xfconf/                    # XFCE 四通道母本：xsettings/xfwm4/thunar/panel/power
 ├── scripts/
 │   ├── desktop                # start/stop/restart/status/shot
 │   ├── desktop-session        # 会话总入口（xfwm4→xfsettingsd→fcitx5→panel→screen-guard→投屏）
 │   ├── desktop-welcome        # 中文欢迎面板
+│   ├── thyme-settings         # GTK3 设置中心（亮度/WiFi/输入法/旋转/字号/息屏）
+│   ├── thyme-orient           # 四向旋转 + libinput 触摸矩阵
+│   ├── ime-toggle             # 中/英一键切换
+│   ├── thyme-battery          # 从 sysfs 读电量并显示（弹窗 / -t 打印）
+│   ├── thyme-term/kbd/settings/ime/web.desktop  # 面板 launcher 引用项
 │   ├── thyme-scale            # 0~3 档统一改字号/面板高度/键盘字号
 │   ├── thyme-cast             # 投屏开关（x11vnc + websockify + noVNC）
 │   ├── thyme-taskman          # 任务管理器包装（窗口撑到 1020×1560）
@@ -228,7 +237,7 @@ thyme-desktop-project/
 │   ├── xorg.conf              # 只有 Device/Monitor/Screen，输入交给 udev
 │   ├── tint2rc                # 旧版 tint2 面板配置（保留备查）
 │   ├── harness/               # Windows 侧驱动脚本：ssh 远程执行、串口抓取、镜像验证矩阵
-│   └── lab/                   # 设备上跑过的中间版本脚本，迭代过程可追溯
+│   └── lab/                   # 设备上跑过的中间版本脚本（含 touchbridge.c），迭代过程可追溯
 ├── worklog/                   # 当时的原始笔记（PROGRESS/REPORT/RUNBOOK/FIRMWARE + 备份清单）
 ├── logs/                      # 真机过程日志：dsh 会话实录、串口、启动测试、阶段性报告、设备清单
 ├── artifacts/                 # 过程截图：从内核刷屏到最终桌面、输入法候选窗、壁纸
@@ -264,7 +273,7 @@ desktop start && thyme-cast start
 | 息屏 | 背光归零 + DPMS | 同上 + 亮度曲线、抬手亮屏 | 缺亮度 UI、无 proximity |
 | 电源 | 常驻不休眠，无 RTC | 深度睡眠 + 唤醒源管理 | 主动取舍：不睡换容器不休 |
 | 音频 | 只有 Loopback 声卡，无真实 codec | 完整播放/录音 | 硬缺口，需补 ASoC 通路 |
-| 相机 | `/dev/video0/1` 存在，无用户态 | 完整相机栈 | 只有节点 |
+| 相机 | sensor 驱动已 bind，camcc 时钟为 0 导致 unable to stream | 完整相机栈 | 卡在 camss DT 与用户态 |
 | 输入法 | fcitx5 拼音（GTK 生效） | 系统级全局 | XIM 缺失，纯 X 程序打不了中文 |
 | 桌面 | XFCE（xfwm4/panel/thunar/settings）| 应用抽屉、通知、多任务 | 结构追平，缺移动端手势与通知聚合 |
 | 投屏 | VNC(RFB)+WebSocket+noVNC，浏览器直看真机 | 系统级 Cast/Miracast | 缺系统级发现与硬件编码 |
@@ -348,6 +357,16 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 
 
 ## 更新记录
+
+### 2026-12-16
+
+- **补齐仓库缺件**：加入设备上在用但仓库缺失的 `scripts/thyme-settings`（GTK3 设置中心）、`thyme-orient`、`ime-toggle`、`scripts/lab/touchbridge.c`。
+- **面板 launcher 引用项**：补 `scripts/thyme-term.desktop`、`thyme-kbd.desktop`、`thyme-settings.desktop`、`thyme-ime.desktop`、`thyme-web.desktop`。
+- **电量显示修复**：`desktop-welcome`、`thyme-sysinfo`、`thyme-hw` 不再用 `cat /sys/class/power_supply/*/capacity | head -1`（多电源节点时取空，终版截图显示 `电量 : %`），改为取第一个带 `capacity` 的节点；新增 `scripts/thyme-battery`。
+- **`thyme-svc`**：Docker 改为可选——`dockerd`/`docker` 存在才巡检容器，重做根后不再每 20 秒空拉。
+- **`desktop`**：删掉废弃的 touchbridge 启动块（触控已交 udev+libinput）；停止逻辑与 XFCE 对齐；`pkill -f` 改用 `[d]` 写法防自杀。
+- **`thyme-hw`**：振动按 `/root/vib` 报可用，相机按 sensor 驱动绑定报“起流失败”，新增音频/移动网络探测，电池/温度取值加固。
+- **文档纠偏**：新增 `docs/STATUS.md`、`docs/KERNEL-NEXT.md`；重写 `docs/GAPS.md`、`docs/hardware.md`；更正本文与 `docs/ARCHITECTURE.md` 中相机/振动/音频/容器/启动菜单等过时结论。
 
 ### 2026-12-14
 

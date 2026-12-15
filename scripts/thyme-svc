@@ -15,6 +15,8 @@ ensure_dockerd() {
 	log "dockerd 启动超时"; return 1
 }
 ensure_container() {
+	command -v docker >/dev/null 2>&1 || return 0
+	docker container inspect "$1" >/dev/null 2>&1 || return 0
 	state=$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)
 	[ "$state" = "true" ] || { log "容器 $1 未运行(state=$state)，docker start"; docker start "$1" >>"$LOG" 2>&1; }
 }
@@ -40,7 +42,16 @@ ensure_desktop() {
 	log "X 未运行，拉起桌面"
 	[ -x /usr/local/bin/desktop ] && /usr/local/bin/desktop start >>"$LOG" 2>&1
 }
-once() { ensure_wifi; ensure_sshd; ensure_dockerd && { ensure_container snowluma; ensure_container astrbot; }; ensure_desktop; }
+once() {
+	ensure_wifi
+	ensure_sshd
+	# Docker 是可选组件：2026-12-14 重做根分区后未安装 docker/podman，
+	# 不能每 20 秒都去拉一个不存在的 dockerd（旧版会一直写超时日志）。
+	if command -v dockerd >/dev/null 2>&1 && command -v docker >/dev/null 2>&1; then
+		ensure_dockerd && { ensure_container snowluma; ensure_container astrbot; }
+	fi
+	ensure_desktop
+}
 case "$1" in
 	once) once ;;
 	run) log "守护启动 pid=$$"; while : ; do once; sleep 20; done ;;

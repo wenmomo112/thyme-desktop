@@ -1,56 +1,55 @@
-# 硬件支持现状：相机 / 传感器 / 振动
+# 硬件支持现状：音频 / 相机 / 传感器 / 振动 / 蜂窝
 
-这份文档回答一个很实际的问题：**这台跑主线内核的小米 10S，除了「能亮屏能上网」，手机上那些外设到底通了几样？**
+这份文档回答一个很实际的问题：**这台跑主线内核的小米 10S（thyme），除了「能亮屏能上网」，手机上那些外设到底通了几样？**
+更新时间：**2026-12-16**（以 12-14 真机工作日志为准；旧版 12-14 上午的"设备树无 CAMSS/无振动节点"结论已过时）。
 
-结论用 `thyme-hw` 在真机上探测得出（脚本在 `scripts/thyme-hw`），不靠猜测。
-
-```
-$ thyme-hw
-========= thyme 硬件支持自检 =========
-内核 7.2.0-rc5-sm8250-modem  设备 thyme / SM8250 (小米 10S)
-
---- 振动 ---
-  [不可用] 没有振动器节点
---- 传感器 ---
-  [不可用] 只有 PMIC 的 ADC（3 个），没有加速度/光线/磁力计
---- 摄像头 ---
-  [不可用] 没有摄像头（/dev/video0,1 是 Qualcomm Venus 编解码器）
-
---- 其他已有 ---
-  [可用] 输入设备：pm8941_pwrkey pm8941_resin gpio-keys fts
-  [可用] 背光 /sys/class/backlight/ae94000.dsi.0
-  [可用] 电池 86%  温度 44C
-  [可用] WiFi wen-5G
-  [可用] 视频硬件编解码 qcom-iris
-```
-
-## 逐项说明
+现场核对：在手机终端跑 `thyme-hw`（本仓库 `scripts/thyme-hw`，本轮已按最新状态改写）。
 
 | 项 | 现状 | 证据 |
 |---|---|---|
-| 触摸 / 按键 | **已通** | `/dev/input/event3` = `fts`（绝对坐标 1080×2340），`gpio-keys` 管音量/电源键 |
+| 触摸 / 按键 | **已通** | `/dev/input/event3` = `fts`（绝对坐标 1080×2340），`gpio-keys`、`pm8941_pwrkey`、`pm8941_resin` |
 | 显示 / 背光 | **已通** | `DSI-1 1080×2340@90Hz`，背光 `ae94000.dsi.0`（0..2047） |
-| 电池 / 温度 | **已通** | `capacity 86`、`thermal_zone0 44C`，面板有电量图标 |
-| WiFi | **已通** | `wpa_supplicant` + `wpa_cli`，`wen-5G` 5180MHz |
-| 视频硬解 | **已通** | `qcom-iris-decoder/encoder`（`/dev/video0,1`） |
-| **相机** | **未通** | 设备树里没有 CAMSS / CSI / 传感器节点，`/dev/video*` 全是 Venus 编解码器 |
+| 电池 / 温度 | **已通（sysfs）** | `pm8150b-battery` 有 `capacity`/`status`；温度用 `thermal_zone*`。面板电量插件依赖 UPower，本根没有 systemd/upower，电量显示见 `docs/STATUS.md` 第 7 项 |
+| WiFi | **已通** | `ath11k` + `wpa_supplicant`，5GHz |
+| 蓝牙 | **已通（控制器 UP）** | 12-13 盘点 `hci0 UP RUNNING`，QCA6390 固件加载完成；用户态配对/音频未验证 |
+| 视频硬解 | **已通** | `qcom-iris` 编解码器（`/dev/video0,1` 是 Venus，不是相机） |
+| **音频** | **未通** | 只有 Loopback 声卡；CS35L41×2 功放与 wcd938x codec 已 probe，但 rxmacro/txmacro soundwire deferred probe（缺 pinctrl/时钟） |
+| **相机** | **未通（卡在起流）** | 三颗 sensor 驱动都 bind，media 拓扑完整；但 `VIDIOC_STREAMON` = Broken pipe，camcc 相机时钟全 0 |
 | **传感器**（加速度/光线/磁力计） | **未通** | `iio:device*` 只有 PMIC 的三个 ADC；I²C 总线上扫不到 sensor |
-| **振动马达** | **未通** | 内核编进了 `CONFIG_INPUT_PM8XXX_VIBRATOR`、`CONFIG_INPUT_PWM_VIBRA`，但设备树没有对应节点，驱动没绑定，因此没有 `/sys/class/timed_output/vibrator` |
+| **振动** | **已通（用户态）** | `/root/vib [Hz] [ms] [幅]`，AW8697 走 RTP（`0x04=0x42`，不写 GO）；12-14 05:00 实测正常。内核没有 `timed_output` 节点 |
+| **蜂窝 / SIM** | **未通** | 内核配置齐、固件已搬进 `/lib/firmware`，PIL 固件 `-22` 卡在 SCM/TZ 校验；详见 `docs/modem.md` |
 
-## 为什么通不了（不是少装个软件的事）
+## 逐项说明
 
-这三样都在**内核设备树 + 驱动**这一层：
+### 音频
+- 12-13 的探测：`/dev/snd` 有节点，但声卡只有 Loopback；dmesg 里 `soundwire`/`rxmacro`/`txmacro`/`va_macro` 全是 deferred probe：
+  `wait for supplier .../i2s2-active-state`、`rxmacro not ready`、`txmacro not ready`、`va_macro: unable to get macro clock`。
+- 说明：codec/功放驱动在，但设备树的 pinctrl/时钟没齐，且用户态需要 ASoC machine driver + UCM 才能出声。
+- 这之后（包括 12-14 的相机 DT 补丁）**没有任何"已出声"的验证记录**，所以仍按未通算。
 
-1. **相机**：需要 `camss`（CSI/ISP 控制器）、`csiphy`、对应 sensor（10S 上是 IMX586 一类）的设备树节点，还要用户态影像栈（libcamera 的 QC IPA 或旧版 HAL）。当前镜像是预编译的 `7.2.0-rc5-sm8250-modem`，设备树里根本没这些节点，装 `cheese`/`ffmpeg` 也只会看到 Venus 编解码器。
-2. **传感器**：加速度计挂在 I²C/SPI 上，需要设备树把那条 sensor 总线打开并声明具体芯片（如 `st,lsm6dso`）。真机上 `i2cdetect` 扫了 i2c-1/3/11/13/15/20，只有触摸和 PMIC 的地址响应。
-3. **振动**：SM8250 的振动马达一般挂在 PMIC 的 PWM/GPIO 上，需要 `vibrator` 节点（`compatible = "qcom,pm8xxx-vibrator"` 之类）。驱动在，节点不在，就没设备可开。
+### 相机
+- 三个传感器驱动都已编进内核并正常 bind：`21-003d → s5khmx`（主摄 → csiphy3）、`23-0036 → ov13b10`（→ csiphy2）、`22-0010 → s5k3t2`（→ csiphy4），镜头 `ak7375 21-000c`。
+- 手工建链 `s5khmx → msm_csiphy3 → msm_csid0 → msm_vfe0_rdi0 → /dev/video2`，各级统一 `SGRBG10_1X10/3008x2256`；`VIDIOC_STREAMON` 返回 `-1 (Broken pipe)`、落盘 0 字节。sensor 开 `test_pattern=1` 一样失败。
+- 失败瞬间无新 dmesg；`clk_summary` 里 `gcc_qmip_camera_rt_ahb_clk`、`gcc_qmip_camera_nrt_ahb_clk`、`gcc_camera_xo_clk`、`gcc_camera_sf_axi_clk` 全为 0 且 `no_connection_id` → camss 没给相机子系统上电上时钟。
+- 结论：卡在 DT 的 `camss@ac6a000` 时钟/power-domain；应用层装相机 App 无解。下一步见 `docs/KERNEL-NEXT.md`。
 
-要真正补上，得改 DTS 并重新编译内核 + 打包 boot 镜像。这一步可以单独开一期做，属于 kernel 层工作，不是桌面层能绕过的。
+### 传感器
+- `/sys/bus/iio/devices` 只有 PMIC ADC。加速度/光线/磁力计挂在 I²C/SPI 上，主线的 DTS 没有对应节点（或总线没打开）。
+- 要真正补上，需要从 Android 的 vendor DTBO（导出包 `04-系统备份/dtbo_a.img`，构建机的 `dts/thyme_overlay.dts`、`dts/vendor_boot.dts` 可直接反编译参考）里找出 sensor 节点，再移植到主线 DTS 重编 boot。
+
+### 振动
+- 内核里 `pm8xxx-vibrator` / `pwm-vibra` 的节点不是工作路径；实际可用的路径是 12-14 固化的 `/root/vib` 工具：写 `0x04=0x42`（RTP）后灌样，**不要写 `0x05 GO`**（100ms 内回 `0x43`、不振）。
+- `thyme-hw` 已改为：检测到可执行 `/root/vib` 即报“可用（用户态工具）”，不再只找 `timed_output`。
+
+### 蜂窝 / SIM
+- 见 `docs/modem.md`：内核 QRTR/WWAN/MHI/remoteproc 齐、固件齐，卡在 `qcom_q6v5_pas: error -22`（SCM/TZ 认证）。
+- 下一步不是装 ModemManager，而是先让基带 remoteproc 起来（esoc/Sahara 路线或社区未签名固件），步骤见 `docs/KERNEL-NEXT.md`。
 
 ## 现阶段能做什么
 
-- **USB 摄像头**：UVC 是免驱的，插上就出现新的 `/dev/videoN`（`v4l2-ctl --list-devices` 可确认），现有 X11 桌面可直接预览。
-- **传感器替代**：旋转由面板 `thyme-orient` 手动切（三档），不依赖陀螺仪；亮度走 `/sys/class/backlight` 手动档。
-- **振动替代**：无。软件层面无法驱动没有节点的硬件。
+- **USB 摄像头**：UVC 免驱，插上出现新 `/dev/videoN`（`v4l2-ctl --list-devices` 确认），现有 X11 桌面可直接预览。
+- **传感器替代**：旋转由 `thyme-orient` 手动切（需 root 的 xrandr + libinput 变换矩阵，见设置中心）；亮度走 `/sys/class/backlight`。
+- **振动**：用 `/root/vib 180 60 0x7f` 这类调用；没有系统级触感反馈 API。
+- **电量**：`thyme-battery`（本仓库新增）或 `cat /sys/class/power_supply/*/capacity`。
 
-想核对随时在终端跑 `thyme-hw` —— 它会现场探测再下结论，不会因为"手机一般有相机"就报可用。
+> 所有“未通”项都在内核设备树/驱动层，装软件绕不过去。修改前先备份 boot，回滚见 `README.md` 的备份表。

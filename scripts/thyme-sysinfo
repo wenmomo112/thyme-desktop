@@ -24,8 +24,12 @@ mem() {
 }
 
 TMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
-BAT=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)
-ST=$(cat /sys/class/power_supply/*/status 2>/dev/null | head -1)
+BAT_DIR=""
+for d in /sys/class/power_supply/*; do
+  [ -r "$d/capacity" ] && { BAT_DIR="$d"; break; }
+done
+BAT=$(cat "$BAT_DIR/capacity" 2>/dev/null)
+ST=$(cat "$BAT_DIR/status" 2>/dev/null)
 UP=$(cut -d. -f1 /proc/uptime)
 DAYS=$(( UP / 86400 )); HRS=$(( (UP % 86400) / 3600 ))
 PROCS=$(ls /proc | grep -c '^[0-9]')
@@ -37,7 +41,7 @@ set -- $(mem)
 echo "内核    $(uname -r)   架构 $(dpkg --print-architecture)"
 echo "运行    ${DAYS} 天 ${HRS} 小时   负载 ${LOAD}   ${PROCS} 个进程"
 printf 'CPU     %s%%   内存 %s / %s MB (%s%%)\n' "$CPU" "$1" "$2" "$3"
-printf '温度    %s C   电池 %s%% %s\n' $(( TMP / 1000 )) "$BAT" "$ST"
+printf '温度    %s C   电池 %s%% %s\n' $(( TMP / 1000 )) "${BAT:-?}" "${ST:-未知}"
 echo "磁盘    $DISK"
 echo
 echo "占用最高的进程（按 RSS 排序）："

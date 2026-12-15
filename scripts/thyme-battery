@@ -1,0 +1,51 @@
+#!/bin/sh
+# thyme-battery —— 从 /sys/class/power_supply 读电池信息并显示。
+# 用法：
+#   thyme-battery        弹窗（zenity）；无图形环境时打印到终端
+#   thyme-battery -t     只打印到终端
+# 背景：这套 rootfs 没有 systemd/upower，xfce4-power-manager 的面板插件拿不到电量；
+#       desktop-welcome 原来用 `cat /sys/class/power_supply/*/capacity | head -1`，
+#       多电源节点时会取到空值（终版截图里显示成「电量 : %」）。
+
+psys() {
+  # 优先选有 capacity 的电池节点，找不到再退回第一个
+  for d in /sys/class/power_supply/*; do
+    [ -r "$d/capacity" ] || continue
+    case "$(basename "$d")" in
+      *battery*|BAT*|bms*) echo "$d"; return 0 ;;
+    esac
+  done
+  for d in /sys/class/power_supply/*; do
+    [ -r "$d/capacity" ] && { echo "$d"; return 0; }
+  done
+  return 1
+}
+
+card() {
+  d=$(psys) || { echo "电池: 未找到 power_supply 节点"; return 1; }
+  name=$(basename "$d")
+  cap=$(cat "$d/capacity" 2>/dev/null)
+  st=$(cat "$d/status" 2>/dev/null)
+  volt=$(cat "$d/voltage_now" 2>/dev/null)
+  cur=$(cat "$d/current_now" 2>/dev/null)
+  temp=$(cat "$d/temp" 2>/dev/null)
+  [ -n "$cap" ] && echo "电量: ${cap}%   状态: ${st:-未知}" || echo "电量: 未知"
+  [ -n "$volt" ] && echo "电压: $((volt / 1000)) mV"
+  [ -n "$cur" ] && echo "电流: $((cur / 1000)) mA"
+  [ -n "$temp" ] && echo "温度: $((temp / 10)) C"
+  echo "节点: $name ($d)"
+}
+
+if [ "$1" = "-t" ]; then
+  card
+  exit 0
+fi
+
+INFO=$(card 2>&1)
+if [ -n "$DISPLAY" ] && command -v zenity >/dev/null 2>&1; then
+  export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp/runtime-root}
+  [ -d "$XDG_RUNTIME_DIR" ] || { mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; }
+  GTK_A11Y=none zenity --info --title="电池" --width=520 --text="$INFO" 2>/dev/null || echo "$INFO"
+else
+  echo "$INFO"
+fi

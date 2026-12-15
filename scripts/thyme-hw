@@ -1,21 +1,53 @@
 #!/bin/sh
-# thyme-hw —— 在真机上核对各类「手机外设」到底有没有被内核识别
-# 结论靠现场探测得出，不猜。
+# thyme-hw —— 在真机上核对各类「手机外设」状态。
+# 结论靠现场探测得出，不猜。最后对齐真机：2026-12-16
 
 ok()   { printf '  [可用] %s\n' "$1"; }
+warn() { printf '  [部分] %s\n' "$1"; }
 no()   { printf '  [不可用] %s\n' "$1"; }
+
+battery_pct() {
+  for d in /sys/class/power_supply/*; do
+    [ -r "$d/capacity" ] || continue
+    v=$(cat "$d/capacity" 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) continue ;; esac
+    echo "$v"; return 0
+  done
+}
+
+temp_c() {
+  for z in /sys/class/thermal/thermal_zone*/temp; do
+    v=$(cat "$z" 2>/dev/null)
+    case "$v" in ''|*[!0-9-]*) continue ;; esac
+    [ "$v" -gt 1000 ] && { echo $(( v / 1000 )); return 0; }
+  done
+}
 
 echo "========= thyme 硬件支持自检 ========="
 echo "内核 $(uname -r)  设备 thyme / SM8250 (小米 10S)"
 echo
 
+echo "--- 音频 ---"
+CARDS=$(cat /proc/asound/cards 2>/dev/null)
+NCARDS=$(printf '%s\n' "$CARDS" | grep -c '^ *[0-9]')
+if [ "$NCARDS" -le 1 ] && printf '%s' "$CARDS" | grep -qi loopback; then
+  no "只有 Loopback 声卡（无可用 codec/machine driver；见 docs/hardware.md）"
+elif [ -n "$CARDS" ]; then
+  ok "声卡：$(printf '%s' "$CARDS" | tr '\n' ' ')"
+else
+  no "没有 /proc/asound/cards"
+fi
+echo
+
 echo "--- 振动 ---"
-if ls /sys/class/timed_output/* >/dev/null 2>&1; then
+if [ -x /root/vib ]; then
+  ok "用户态工具 /root/vib（AW8697 RTP，12-14 真机实测正常）"
+elif ls /sys/class/timed_output/* >/dev/null 2>&1; then
   ok "存在 timed_output 振动器：$(ls /sys/class/timed_output/)"
 elif ls /sys/class/input/*/device/ff* >/dev/null 2>&1; then
   ok "输入设备带力反馈(ff)"
 else
-  no "没有振动器节点（内核编了 pm8xxx-vibrator / pwm-vibra，但设备树里没有对应节点，驱动无法绑定）"
+  no "没有振动器节点，也没有 /root/vib（旧镜像可用 /root/vib 核对）"
 fi
 echo
 
@@ -37,20 +69,34 @@ fi
 echo
 
 echo "--- 摄像头 ---"
+SENSORS=""
+for drv in /sys/bus/i2c/devices/*/driver; do
+  [ -e "$drv" ] || continue
+  n=$(basename "$(readlink -f "$drv" 2>/dev/null)" 2>/dev/null)
+  case "$n" in
+    *s5khmx*|*s5k3t2*|*ov13b10*) SENSORS="$SENSORS $n" ;;
+  esac
+done
 CAM=""
 for v in /sys/class/video4linux/*; do
   n=$(cat $v/name 2>/dev/null)
-  case "$n" in
-    qcom-iris-*) ;;
-    *) CAM="$CAM $n" ;;
-  esac
+  case "$n" in qcom-iris-*|"") ;; *) CAM="$CAM $n" ;; esac
 done
-if [ -n "$CAM" ]; then
-  ok "存在摄像头设备：$CAM"
+if [ -n "$SENSORS" ]; then
+  warn "sensor 驱动已绑定:$SENSORS；但 camss/VFE 起流失败（camcc 时钟为 0，STREAMON Broken pipe），当前无拍照能力"
+elif [ -n "$CAM" ]; then
+  warn "存在视频设备:$CAM（非 iris），未验证能否出图"
 else
-  no "没有摄像头（/dev/video0,1 是 Qualcomm Venus 视频编解码器，不是相机；设备树无 CAMSS/CSI 与 sensor 节点）"
+  no "没有摄像头（/dev/video0,1 是 Qualcomm Venus 视频编解码器，不是相机）"
   echo "       替代方案：插 USB 摄像头（UVC 免驱，插上即出 /dev/videoN）"
-  echo "       查看：v4l2-ctl --list-devices"
+fi
+echo
+
+echo "--- 移动网络 ---"
+if ls /sys/class/wwan/* >/dev/null 2>&1 || [ -e /dev/wwan0 ]; then
+  ok "有 WWAN 设备"
+else
+  no "无 WWAN 设备（modem 固件卡在 SCM/TZ -22，见 docs/modem.md）"
 fi
 echo
 
@@ -58,9 +104,8 @@ echo "--- 其他已有 ---"
 INPUTS=$(for d in /sys/class/input/event*; do cat $d/device/name 2>/dev/null; done | tr '\n' ' ')
 ok "输入设备：${INPUTS:-无}"
 ok "背光 /sys/class/backlight/$(ls /sys/class/backlight/ | head -1)"
-ok "电池 $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)%  温度 $(($(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)/1000))C"
+ok "电池 $(battery_pct || echo '?')%  温度 $(temp_c || echo '?')C"
 ok "WiFi $(iw dev wlan0 link 2>/dev/null | sed -n 's/\tSSID: //p' | head -1)"
 ok "视频硬件编解码 qcom-iris（可用于 H.264 硬解播放）"
 echo
-echo "提示：相机/传感器/振动都需要内核设备树补节点并重新编译内核，"
-echo "      属于 kernel 层工作，不在当前预编译镜像的能力范围内（详见 docs/hardware.md）。"
+echo "提示：音频/相机/传感器/蜂窝都需要内核设备树与驱动层工作，详见 docs/STATUS.md 与 docs/GAPS.md。"

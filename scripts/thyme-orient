@@ -1,0 +1,34 @@
+#!/bin/sh
+# thyme-orient —— 旋转屏幕并把触摸坐标一起改正，设置持久化到 /etc/thyme-orient
+export DISPLAY=:0
+
+ROT="$1"
+[ -z "$ROT" ] && ROT=$(cat /etc/thyme-orient 2>/dev/null)
+[ -z "$ROT" ] && ROT=normal
+
+case "$ROT" in
+  normal|left|right|inverted) ;;
+  *) echo "用法: thyme-orient normal|left|right|inverted"; exit 1 ;;
+esac
+
+if ! xrandr --output DSI-1 --rotate "$ROT" >/tmp/thyme-orient.log 2>&1; then
+  echo "旋转失败：$(cat /tmp/thyme-orient.log)"
+  exit 1
+fi
+
+# libinput 不会因为 xrandr 旋转自动改触摸映射，必须自己给触摸设备设变换矩阵
+case "$ROT" in
+  normal)   M="1 0 0 0 1 0 0 0 1" ;;
+  left)     M="0 -1 1 1 0 0 0 0 1" ;;
+  right)    M="0 1 0 -1 0 1 0 0 1" ;;
+  inverted) M="-1 0 1 0 -1 1 0 0 1" ;;
+esac
+
+for id in $(xinput list --short 2>/dev/null | grep -i 'fts' | grep -i 'pointer' \
+             | sed -n 's/.*id=\([0-9]\+\).*/\1/p'); do
+  xinput set-prop "$id" "Coordinate Transformation Matrix" $M 2>/dev/null && \
+    echo "touch id=$id matrix=$M"
+done
+
+echo "$ROT" > /etc/thyme-orient
+[ "$ROT" = normal ] && echo "屏幕方向：正常竖屏" || echo "屏幕方向：$ROT"

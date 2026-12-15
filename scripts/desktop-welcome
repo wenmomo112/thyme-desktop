@@ -1,6 +1,17 @@
 #!/bin/sh
 # 桌面欢迎页：显示系统/网络/资源状态，并留一个可用的 shell
 clear
+# 电池节点可能不止一个（充电器/电池都由 power_supply 导出），取第一个带 capacity 的
+batt_pct() {
+  for d in /sys/class/power_supply/*; do
+    [ -r "$d/capacity" ] || continue
+    v=$(cat "$d/capacity" 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) continue ;; esac
+    echo "$v"; return 0
+  done
+  echo "?"
+}
+TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
 echo "=================================================="
 echo "  thyme · 主线 Linux 手机桌面（XFCE 4.18）"
 echo "=================================================="
@@ -10,7 +21,7 @@ echo " 根文件 : $(df -h / | awk 'NR==2{print $2" 已用 "$3" 可用 "$4}')"
 echo ""
 echo " 无线   : $(iw dev wlan0 link 2>/dev/null | sed -n 's/\tSSID: //p' | head -1)"
 echo " 地址   : $(ip -4 -br addr show wlan0 2>/dev/null | awk '{print $3}')"
-echo " 电量   : $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)%  温度 $(($(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)/1000))C"
+echo " 电量   : $(batt_pct)%  温度 $((TEMP / 1000))C"
 echo " SSH    : ssh root@$(ip -4 -br addr show wlan0 2>/dev/null | awk -F/ '{print $1}' | awk '{print $3}')"
 echo ""
 echo " 常用   : thyme-sysinfo（CPU/内存/温度/进程排行）"

@@ -71,7 +71,7 @@ def main():
     print("→ 长按 2.5s（应弹电源菜单）")
     emit(fd, 1); time.sleep(2.5); emit(fd, 0)
     time.sleep(2.5)
-    out = subprocess.run(["pgrep", "-af", "xfce4-session-logout"], capture_output=True, text=True)
+    out = subprocess.run(["pgrep", "-af", "thyme-powermenu|zenity"], capture_output=True, text=True)
     print("   电源菜单进程:", out.stdout.strip().splitlines()[0] if out.stdout.strip() else "无")
 
     p.terminate()

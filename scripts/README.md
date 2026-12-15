@@ -16,4 +16,4 @@
   | `screen-guard.sh`、`screen-test.sh` | 只关屏不冻系统的超时息屏 |
   | `probe-*`、`audit.sh`、`final-state.sh`、`polish.sh` | 现场探测与收尾核验 |
 
-正式版脚本在仓库根目录的 `scripts/`（10 个母本）；这里的 `lab/` 是它们的中间形态，保留是为了让「为什么最后是这套」可追溯。
+正式版脚本在仓库根目录的 `scripts/`（约 30 个母本，含 2026-12-16 补回的 thyme-settings/thyme-orient/ime-toggle/thyme-battery 与 5 个面板 `.desktop`）；这里的 `lab/` 是它们的中间形态（含已废弃的 `touchbridge.c`），保留是为了让「为什么最后是这套」可追溯。
