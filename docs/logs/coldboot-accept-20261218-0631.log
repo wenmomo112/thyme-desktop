@@ -1,0 +1,33 @@
+=== 1. ADSP / 音频 ===
+slpi = offline
+cdsp = offline
+adsp = running
+esoc0 = offline
+running
+ 0 [Loopback       ]: Loopback - Loopback
+                      Loopback 1
+ 1 [XIAOMIUMIWCD938]: sm8250 - XIAOMI-UMI-WCD9380-CS35L41-VA-D
+                      XIAOMI-UMI-WCD9380-CS35L41-VA-DMIC
+15
+=== 2. 电池/充电 ===
+present=1
+voltage_now=4397814
+capacity=99
+status=Charging
+usb_online=1
+usb_voltage_now=5000000
+usb_current_now=0
+=== 3. 相机 ===
+cat: /sys/class/media/media0/model: No such file or directory
+/dev/video0
+/dev/video1
+/dev/video10
+/dev/video11
+/dev/video12
+10
+=== 4. 网络 ===
+       valid_lft forever preferred_lft forever
+default via 192.168.1.1 dev wlan0 
+192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.12 
+nameserver 192.168.1.1
+sh: 18: ping: not found
