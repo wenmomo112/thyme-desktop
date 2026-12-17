@@ -1,0 +1,1694 @@
+#!/usr/bin/env python3
+# thyme —— 手机系统自研组件（单文件多调用；/usr/local/bin 下各命令名均为指向本文件的符号链接）
+import fcntl, fnmatch, glob, json, os, random, re, shlex, shutil, signal, struct, subprocess as S, sys, threading as T, time
+os.environ.setdefault("DISPLAY", ":0")
+os.environ.setdefault("HOME", "/root")
+
+def L(p, m):
+    try: open(p, "a").write("%s %s\n" % (time.strftime("%F %T"), m))
+    except OSError: pass
+
+def R(c, t=20):
+    try:
+        q = S.run(c, shell=True, capture_output=True, text=True, timeout=t)
+        return q.returncode, ((q.stdout or "") + (q.stderr or "")).strip()
+    except S.TimeoutExpired: return 124, "超时"
+    except Exception as e: return 1, str(e)
+
+def rd(p, d=""):
+    try: return open(p).read().strip()
+    except OSError: return d
+
+def wr(p, s):
+    try: open(p, "w").write(s); return 1
+    except OSError: return 0
+
+def procs():
+    for d in glob.glob("/proc/[0-9]*"):
+        try: yield int(d[6:]), open(d + "/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "ignore").strip()
+        except OSError: pass
+
+def gp(pat):
+    r = re.compile(pat); me = os.getpid()
+    return [p for p, c in procs() if p != me and r.search(c)]
+
+def cp(n):
+    o = []
+    for d in glob.glob("/proc/[0-9]*"):
+        try:
+            if open(d + "/comm").read().strip() == n: o.append(int(d[6:]))
+        except OSError: pass
+    return o
+
+def K(ps, s=signal.SIGTERM):
+    for p in ps:
+        try: os.kill(p, s)
+        except OSError: pass
+
+def sp(argv, log=None, env=None):
+    o = open(log, "a") if log else S.DEVNULL
+    return S.Popen(argv, stdin=S.DEVNULL, stdout=o, stderr=o, env=env, start_new_session=True, close_fds=True)
+
+def wf(fn, n, s=1):
+    for _ in range(n):
+        if fn(): return 1
+        time.sleep(s)
+    return 0
+
+def senv():
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"): return
+    for p, c in procs():
+        if not any(k in c for k in ("fcitx5", "xfwm4", "xfce4-panel")): continue
+        try: e = open("/proc/%d/environ" % p, "rb").read().decode("utf-8", "ignore").split("\0")
+        except OSError: continue
+        for kv in e:
+            if kv.startswith("DBUS_SESSION_BUS_ADDRESS="): os.environ["DBUS_SESSION_BUS_ADDRESS"] = kv.split("=", 1)[1]; return
+
+def bld(): return (sorted(glob.glob("/sys/class/backlight/*")) or [""])[0]
+def blmax():
+    try: return int(open(bld() + "/max_brightness").read())
+    except Exception: return 2047
+def blcur():
+    try: return int(open(bld() + "/brightness").read())
+    except Exception: return blmax()
+def blw(v):
+    try: open(bld() + "/brightness", "w").write(str(int(v))); return 1
+    except Exception: return 0
+def batt():
+    for d in sorted(glob.glob("/sys/class/power_supply/*")):
+        v = rd(d + "/capacity")
+        if v.isdigit(): return int(v), rd(d + "/status", "未知")
+    return None, None
+def tc():
+    for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")):
+        v = rd(z)
+        if re.fullmatch(r"-?\d+", v) and int(v) > 1000: return int(v) // 1000
+def dip():
+    return R("ip -4 -o addr show|awk '{print $4}'|cut -d/ -f1|grep -v '^127.0.0.1$'|head -1", 4)[1] or R("hostname -I|awk '{print $1}'", 3)[1]
+
+# ---------------- 开机钩子 ----------------
+def cmd_boot(a=None):
+    # 开机 hook 由 /sbin/init 拉起，环境里没有 HOME（HOME=/），会让 dbus session 里的 xfconfd 把配置写到 /.config 而不是 /root/.config，
+    # 结果桌面起来是出厂默认面板/英文/图标全变。这里强制补齐登录环境。
+    os.environ["HOME"] = "/root"; os.environ["USER"] = "root"; os.environ["LOGNAME"] = "root"
+    os.environ["LANG"] = "zh_CN.UTF-8"; os.environ["LANGUAGE"] = "zh_CN:zh"; os.environ["LC_MESSAGES"] = "zh_CN.UTF-8"
+    lg = "/tmp/thyme-boot.log"; L(lg, "boot-hook start")
+    R("ip link set lo up;ip addr add 127.0.0.1/8 dev lo;ip -6 addr add ::1/128 dev lo")
+    R("ip link set wlan0 up;iw dev wlan0 set power_save off")
+    c = "/etc/wpa_supplicant/wpa.conf"
+    if not os.path.exists(c): c = "/etc/wpa_supplicant/wpa-24g.conf"
+    if os.path.exists(c):
+        R("pkill -x wpa_supplicant"); time.sleep(1); os.makedirs("/run/wpa_supplicant", exist_ok=True)
+        R("wpa_supplicant -B -i wlan0 -D nl80211 -c %s -f /tmp/wpa.log" % c)
+        wf(lambda: R("iw dev wlan0 link", 3)[1].startswith("Connected"), 30)
+    R("ip addr replace 192.168.1.91/24 dev wlan0;ip route replace default via 192.168.1.1 dev wlan0")
+    wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+    R("mkdir -p /run/sshd")
+    if not os.path.exists("/etc/ssh/ssh_host_ed25519_key"): R("ssh-keygen -A")
+    R("pkill -x sshd"); time.sleep(1); R("/usr/sbin/sshd 2>/tmp/sshd.err")
+    L(lg, "boot-hook net/sshd done")
+    if os.path.exists("/sys/class/bluetooth"):
+        if bt_ensure():
+            if wf(lambda: os.path.exists("/sys/class/bluetooth/hci0"), 15): btctl("power", "on", t=25); btctl("pairable", "on", t=8); btctl("system-alias", "thyme", t=8)
+            L(lg, "bluetooth: %s" % ("on" if bt_show()["powered"] else "off"))
+    if os.access("/usr/local/bin/desktop", os.X_OK): cmd_desktop(["start"])
+    if os.access("/usr/local/bin/sunshine-start", os.X_OK) and R("pgrep -x sunshine", 3)[0] != 0:
+        time.sleep(5)
+        sp(["/usr/local/bin/sunshine-start"], "/tmp/sunshine.log")
+    if os.access("/usr/sbin/chronyd", os.X_OK):
+        R("pkill -x chronyd"); time.sleep(1); sp(["/usr/sbin/chronyd", "-f", "/etc/chrony/chrony.conf"], "/tmp/chronyd.log")
+    if not gp("thyme-svc run"): sp(["/usr/local/bin/thyme-svc", "run"], "/tmp/thyme-svc.log"); time.sleep(2)
+    if os.access("/usr/lib/systemd/systemd-udevd", os.X_OK):
+        os.makedirs("/run/udev/rules.d", exist_ok=True)
+        if not cp("systemd-udevd"): sp(["/usr/lib/systemd/systemd-udevd", "--daemon"], "/tmp/udevd.log"); time.sleep(2)
+        R("udevadm trigger --action=add --subsystem-match=input")
+    if os.access("/usr/local/bin/thyme-powersave", os.X_OK) and not gp("thyme-powersave run"):
+        sp(["/usr/local/bin/thyme-powersave", "run"], "/var/log/thyme-powersave.log")
+    if os.access("/usr/local/bin/thyme-powerkey", os.X_OK): cmd_powerkey(["start"])
+    if os.access("/usr/local/bin/screen-guard", os.X_OK):
+        wf(lambda: R("xprintidle", 2)[0] == 0, 30)
+        if not gp("screen-guard"): sp(["/usr/local/bin/screen-guard"], "/var/log/thyme-screen.log")
+    L(lg, "boot-hook done")
+
+# ---------------- 服务守护 ----------------
+SVC = "/tmp/thyme-svc.log"
+def _ewifi():
+    if R("iw dev wlan0 link", 4)[1].startswith("Connected"): return
+    L(SVC, "wlan0 未连接，尝试重连"); R("ip link set wlan0 up"); os.makedirs("/run/wpa_supplicant", exist_ok=True)
+    if not cp("wpa_supplicant"): R("wpa_supplicant -B -i wlan0 -D nl80211 -c /etc/wpa_supplicant/wpa.conf -f /tmp/wpa.log")
+    time.sleep(3); R("ip addr replace 192.168.1.91/24 dev wlan0;ip route replace default via 192.168.1.1 dev wlan0")
+    wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+def _esshd():
+    if cp("sshd"): return
+    L(SVC, "sshd 不在，拉起"); R("mkdir -p /run/sshd")
+    if not os.path.exists("/etc/ssh/ssh_host_ed25519_key"): R("ssh-keygen -A")
+    R("/usr/sbin/sshd 2>>/tmp/sshd.err")
+def _edocker():
+    if cp("dockerd"): return 1
+    L(SVC, "dockerd 不在，拉起"); sp(["dockerd", "-H", "unix:///var/run/docker.sock"], "/tmp/dockerd.log")
+    ok = wf(lambda: R("docker info", 5)[0] == 0, 60); L(SVC, "dockerd 就绪" if ok else "dockerd 启动超时"); return ok
+def _ectr(n):
+    if R("docker container inspect " + n, 5)[0] or R("docker inspect -f '{{.State.Running}}' " + n, 5)[1] == "true": return
+    L(SVC, "容器 %s 未运行，docker start" % n); R("docker start " + n, 30)
+def _edesktop():
+    if gp("Xorg :0") or not os.access("/usr/local/bin/desktop", os.X_OK): return
+    try:
+        f = open("/tmp/thyme-desktop.lock", "w"); fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: return
+    f.close()
+    if not gp("Xorg :0"): L(SVC, "X 未运行，拉起桌面"); cmd_desktop(["start"])
+def _esimple(name, pat=None, argv=None, log=None):
+    if gp(pat or name) or not os.access("/usr/local/bin/" + name, os.X_OK): return
+    L(SVC, name + " 不在，拉起"); sp(argv or ["/usr/local/bin/" + name], log)
+def cmd_svc(a):
+    m = a[0] if a else ""
+    def once():
+        _ewifi(); _esshd()
+        if shutil.which("dockerd") and shutil.which("docker") and _edocker(): _ectr("snowluma"); _ectr("astrbot")
+        _edesktop()
+        if os.path.exists("/sys/class/bluetooth/hci0"):
+            try:
+                if bt_ensure() and not bt_show()["powered"]: btctl("power", "on", t=25); btctl("pairable", "on", t=8)
+            except Exception: pass
+        _esimple("screen-guard", log="/var/log/thyme-screen.log")
+        if gp("Xorg :0"): _esimple("thyme-winfit", log="/tmp/thyme-winfit.log")
+        if not gp("thyme-powerkey"): cmd_powerkey(["start"])
+        _esimple("thyme-powersave", "thyme-powersave run", ["/usr/local/bin/thyme-powersave", "run"], "/var/log/thyme-powersave.log")
+    if m == "once": once()
+    elif m == "run":
+        L(SVC, "守护启动 pid=%d" % os.getpid())
+        while 1:
+            try: once()
+            except Exception as e: L(SVC, "svc 异常 %s" % e)
+            time.sleep(20)
+    else: print("用法: thyme-svc once|run")
+
+# ---------------- 桌面会话控制 ----------------
+def x_alive(): return R("xprintidle", 3)[0] == 0
+def desktop_start():
+    K(gp("Xorg :0")); K(gp("desktop-session")); time.sleep(1); R("chvt 1")
+    sp(["Xorg", ":0", "-config", "/etc/X11/xorg.conf", "-logfile", "/tmp/xorg.log", "-noreset"], "/tmp/xorg.out")
+    if not wf(x_alive, 40): print("X 未起来，见 /tmp/xorg.log"); return 1
+    os.makedirs("/tmp/runtime-root", exist_ok=True); os.chmod("/tmp/runtime-root", 0o700)
+    env = dict(os.environ, HOME="/root", USER="root", LOGNAME="root", LANG="zh_CN.UTF-8", LANGUAGE="zh_CN:zh", LC_MESSAGES="zh_CN.UTF-8", XDG_RUNTIME_DIR="/tmp/runtime-root")
+    sp(["dbus-run-session", "--", "/usr/local/bin/desktop-session"], "/tmp/desktop.log", env=env); time.sleep(2); print("desktop started")
+def desktop_stop():
+    K(gp("desktop-session")); [K(cp(n)) for n in ("xfce4-panel", "xfwm4", "xfsettingsd", "fcitx5", "xfconfd")]
+    K(gp("thyme-cast-super")); K(gp("x11vnc")); K(gp("websockify")); K(gp("screen-guard")); K(gp("thyme-winfit")); time.sleep(1); K(gp("Xorg :0")); print("desktop stopped")
+def cmd_desktop(a):
+    act = a[0] if a else "status"
+    if act == "status":
+        for p in set(sum([gp(x) for x in ("Xorg", "xfce4-panel", "xfwm4", "fcitx5", "thyme-cast|websockify|screen-guard")], [])): print(p)
+        return
+    lk = open("/tmp/thyme-desktop.lock", "w")
+    for _ in range(30):
+        try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError: time.sleep(1)
+    else: print("另一个 desktop 操作正在进行"); return 1
+    try:
+        if act == "start": desktop_start()
+        elif act == "stop": desktop_stop()
+        elif act == "restart": desktop_stop(); time.sleep(1); desktop_start()
+        else: print("用法: desktop start|stop|restart|status")
+    finally: lk.close()
+
+# ---------------- 窗口自适应：超出工作区的窗口自动缩回屏幕内 ----------------
+def cmd_winfit(a=None):
+    seen = {}; bad = 0
+    while 1:
+        rc, out = R("wmctrl -lG", 4)
+        if rc:
+            bad += 1
+            if bad > 30: return 0
+            time.sleep(2); continue
+        bad = 0
+        wx, wy, ww, wh = kb_wa()
+        for ln in out.splitlines():
+            f = ln.split(None, 7)
+            if len(f) < 6: continue
+            try: wid = int(f[0], 16); desk = int(f[1]); x = int(f[2]); y = int(f[3]); w = int(f[4]); h = int(f[5])
+            except ValueError: continue
+            if desk < 0: continue
+            if w <= ww and h <= wh and x >= wx - 2 and y >= wy - 2 and x + w <= wx + ww + 2 and y + h <= wy + wh + 2:
+                seen.pop(wid, None); continue
+            if time.time() - seen.get(wid, 0) < 3: continue
+            cls = R("xprop -id 0x%x WM_CLASS" % wid, 2)[1].lower()
+            if any(k in cls for k in ("onboard", "xfce4-panel", "xfdesktop", "thyme-toast")): continue
+            nw = min(w, ww - 8); nh = min(h, wh - 8)
+            nx = max(wx + 4, min(x, wx + ww - nw - 4)); ny = max(wy + 4, min(y, wy + wh - nh - 4))
+            seen[wid] = time.time()
+            L("/tmp/thyme-winfit.log", "fit 0x%x %dx%d+%d+%d -> %dx%d+%d+%d" % (wid, w, h, x, y, nw, nh, nx, ny))
+            R("wmctrl -ir 0x%x -e 0,%d,%d,%d,%d" % (wid, nx, ny, nw, nh), 4)
+        time.sleep(1.5)
+
+# ---------------- 桌面会话本体 ----------------
+def cmd_session(a=None):
+    env = dict(os.environ, DISPLAY=":0", HOME="/root", XDG_RUNTIME_DIR="/tmp/runtime-root", LANG="zh_CN.UTF-8",
+               LANGUAGE="zh_CN:zh", LC_MESSAGES="zh_CN.UTF-8", GTK_IM_MODULE="fcitx", QT_IM_MODULE="fcitx",
+               XMODIFIERS="@im=fcitx", XIM="fcitx", XIM_PROGRAM="fcitx5", GTK_THEME="Adwaita:dark", QT_QPA_PLATFORMTHEME="gtk3")
+    env.pop("LC_ALL", None)
+    for ln in rd("/etc/profile.d/thyme-proxy.sh").splitlines():
+        m = re.match(r"\s*export\s+([A-Za-z_]\w*)=(.*)", ln)
+        if m: env[m.group(1)] = m.group(2).strip().strip('"').strip("'")
+    os.environ.clear(); os.environ.update(env)
+    os.makedirs("/tmp/runtime-root", exist_ok=True); os.makedirs("/root/.config/xfce4/xfconf/xfce-perchannel-xml", exist_ok=True)
+    for n in ("tint2", "openbox", "xfce4-panel", "xfwm4"): K(cp(n))
+    R("xsetroot -solid '#0b0f14'"); sp(["xfwm4"], "/tmp/xfwm4.log"); time.sleep(1)
+    if os.path.exists("/usr/share/thyme/wall.png"): sp(["feh", "--bg-fill", "/usr/share/thyme/wall.png"])
+    sp(["xfsettingsd"], "/tmp/xfsettingsd.log"); time.sleep(1)
+    cmd_orient([])
+    sp(["fcitx5", "-d", "--replace"], "/tmp/fcitx5.log"); time.sleep(2); cmd_orient([])
+    sp(["xfce4-panel"], "/tmp/xfce4-panel.log"); sp(["xfce4-power-manager"], "/tmp/xfce4-power-manager.log")
+    if not gp("thyme-winfit"): sp(["/usr/local/bin/thyme-winfit"], "/tmp/thyme-winfit.log")
+    if not gp("screen-guard"): sp(["/usr/local/bin/screen-guard"])
+    if os.access("/usr/local/bin/thyme-cast", os.X_OK):
+        with open("/tmp/thyme-cast-boot.log", "a") as lf: S.run(["/usr/local/bin/thyme-cast", "start"], stdout=lf, stderr=lf)
+    if not gp("desktop-welcome"):
+        sp(["xfce4-terminal", "--disable-server", "--maximize", "--font=" + rd("/etc/thyme-term-font", "DejaVu Sans Mono 15"),
+            "--hide-menubar", "--command=/usr/local/bin/desktop-welcome"], "/tmp/desktop.log")
+    time.sleep(2); R("fcitx5-remote -o"); R("fcitx5-remote -s pinyin")
+    while 1: time.sleep(3600)
+
+# ---------------- 欢迎终端 ----------------
+def cmd_welcome(a=None):
+    R("clear"); cap = batt()[0]; t = tc()
+    ssid = R(r"iw dev wlan0 link 2>/dev/null|sed -n 's/\tSSID: //p'|head -1")[1]
+    ipw = R("ip -4 -br addr show wlan0 2>/dev/null|awk '{print $3}'")[1]
+    mem = R("free -m|awk '/Mem:/{print $2}'")[1]
+    root = R("df -h /|awk 'NR==2{print $2\" 已用 \"$3\" 可用 \"$4}'")[1]
+    print("=" * 50); print("  thyme · 主线 Linux 手机桌面（XFCE 4.18）"); print("=" * 50)
+    print(" 内核   : %s" % os.uname().release); print(" 机器   : %s  内存 %s MB" % (os.uname().machine, mem))
+    print(" 根文件 : %s\n" % root)
+    print(" 无线   : %s" % ssid); print(" 地址   : %s" % ipw)
+    print(" 电量   : %s%%  温度 %sC" % ("?" if cap is None else cap, "?" if t is None else t))
+    print(" SSH    : ssh root@%s\n" % ipw.split("/")[0])
+    print(" 常用   : thyme-sysinfo（CPU/内存/温度/进程排行）\n          进程 → 面板「进程」按钮（图形任务管理器）")
+    print("          wifi list | wifi connect <SSID> <密码> | wifi status\n          thyme-cast status | thyme-cast url（投屏）")
+    print("=" * 50); print("")
+    os.execvp("sh", ["sh"])
+
+# ---------------- 熄屏 / 亮屏 ----------------
+SF = "/run/thyme-screen-off"; SL = "/var/log/thyme-screen.log"
+def screen_on():
+    v = int(rd("/run/thyme-brightness") or blmax())
+    R("xset dpms force on"); blw(v); R("xset s reset")
+    try: os.unlink(SF)
+    except OSError: pass
+    L(SL, "on（背光 %d）" % v)
+def screen_off(auto=0):
+    blw(0); R("xset dpms force off")
+    if not auto: wr(SF, "")
+    L(SL, "off%s" % (" (--auto)" if auto else ""))
+    if os.path.exists("/run/thyme-cast-active"): L(SL, "投屏中，跳过清理")
+    else: cmd_prune([])
+def cmd_screen(a):
+    act = a[0] if a else ""; auto = len(a) > 1 and a[1] == "--auto"
+    if act == "off": screen_off(auto)
+    elif act == "on": screen_on()
+    elif act == "toggle":
+        (screen_on if (os.path.exists(SF) or blcur() == 0) else lambda: screen_off(0))()
+    elif act == "status": print("off" if (os.path.exists(SF) or blcur() == 0) else "on")
+    else: print("用法: thyme-screen off|on|toggle|status")
+
+# ---------------- 熄屏清理（非常驻任务） ----------------
+PB = ("Xorg Xwayland xinit dbus-* xfwm4 xfce4-panel wrapper-2.0 panel-* xfconfd xfsettingsd xfce4-settings* xfce4-notifyd "
+      "xfce4-power-manager xfce4-session desktop-session screen-guard fcitx5* xvkbd feh thyme-* x11vnc websockify sshd python3 "
+      "sh dash bash sleep grep tr awk sed sort head tail cut wc cat tee printf echo date pgrep pkill ps kill uniq dirname "
+      "basename mktemp zenity yad").split()
+PN = ("Xorg Xwayland xinit init systemd* dbus-daemon dbus-launch dbus-run-session sshd* thyme-* screen-guard desktop-session "
+      "desktop xfwm4 xfce4-panel xfsettingsd xfconfd panel-* wrapper-2.0 sh dash bash python3").split()
+def _st(pid):
+    try: return int(open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[19])
+    except Exception: return 0
+def _mt(base, pats): return any(fnmatch.fnmatchcase(base, p) for p in pats)
+def cmd_prune(a):
+    dry = bool(a) and a[0] == "--dry"
+    keep = [l.strip() for l in rd("/etc/thyme-resident.conf").splitlines() if l.strip() and not l.strip().startswith("#")]
+    anc = set(); p = os.getpid()
+    while p and p != 1:
+        anc.add(p)
+        try: p = int(open("/proc/%d/stat" % p).read().rsplit(")", 1)[1].split()[1])
+        except Exception: break
+    xf = cp("xfwm4"); xb = _st(xf[0]) if xf else 0
+    vic = []
+    for pid, c in procs():
+        if pid in anc or not c: continue
+        try:
+            if "DISPLAY=:0" not in open("/proc/%d/environ" % pid, "rb").read().decode("utf-8", "ignore").split("\0"): continue
+        except OSError: continue
+        b = c.split()[0].rsplit("/", 1)[-1]
+        if xb and _st(pid) < xb:
+            if _mt(b, PN): continue
+        elif _mt(b, PB) or _mt(b, keep): continue
+        if dry: print("[dry] %d %s" % (pid, c))
+        else:
+            try: os.kill(pid, signal.SIGTERM); vic.append(pid)
+            except OSError: pass
+    if not dry:
+        if vic:
+            time.sleep(3)
+            for pid in vic:
+                if os.path.isdir("/proc/%d" % pid):
+                    try: os.kill(pid, signal.SIGKILL)
+                    except OSError: pass
+        print("prune: 清理 %d 个任务（常驻名单: %s）" % (len(vic), " ".join(keep) or "空"))
+
+# ---------------- 空闲自动熄屏 ----------------
+def cmd_guard(a=None):
+    lg = "/tmp/screen-guard.log"; cf = {}
+    for ln in rd("/etc/thyme-screen.conf").splitlines():
+        if "=" in ln: k, v = ln.split("=", 1); cf[k.strip()] = v.strip()
+    TO = int(cf.get("TIMEOUT", 180)); BK = int(cf.get("BLANK_BRIGHTNESS", 0)); mx = blmax()
+    def busy():
+        if not os.path.exists("/run/thyme-cast-active"): return 0
+        o = R("ss -Htn state established 2>/dev/null", 5)[1]; return (":5901 " in o) or (":6080 " in o)
+    L(lg, "启动：timeout=%ds backlight=%s" % (TO, bld())); off = 0
+    while 1:
+        if busy():
+            if off == 1:
+                R("xset dpms force on"); blw(int(rd("/run/thyme-brightness") or mx)); off = 0; L(lg, "投屏中 → 保持常亮")
+            time.sleep(3); continue
+        rc, o = R("xprintidle", 4); o = o.strip()
+        if rc or not o.isdigit(): time.sleep(2); continue
+        idle = int(o); thr = TO * 1000
+        if off == 0 and idle >= thr: blw(BK); R("xset dpms force off"); off = 1; L(lg, "息屏（空闲 %dms），背光→%d" % (idle, BK))
+        elif off == 1 and idle < thr: screen_on(); off = 0; L(lg, "唤醒")
+        time.sleep(1)
+
+# ---------------- 省电（CPU 热插拔） ----------------
+def cmd_powersave(a):
+    act = a[0] if a else ""; cf = {}
+    for ln in rd("/etc/thyme-powersave.conf").splitlines():
+        if "=" in ln: k, v = ln.split("=", 1); cf[k.strip()] = v.strip()
+    IDLE = int(cf.get("IDLE_PCT", 15)); LIGHT = int(cf.get("LIGHT_PCT", 40)); MID = int(cf.get("MID_PCT", 70))
+    SM = int(cf.get("SAMPLE", 3)); DW = int(cf.get("DWELL", 15)); lg = cf.get("LOG", "/var/log/thyme-powersave.log")
+    PID = "/run/thyme-powersave.pid"; MODE = "/run/thyme-powersave.mode"
+    def rst():
+        v = [int(x) for x in open("/proc/stat").readline().split()[1:8]]; return sum(v[:3]), v[3] + v[4] + v[5]
+    def busy():
+        pb, pi = rst(); time.sleep(SM); b, i = rst(); dt = (b - pb) + (i - pi)
+        return 0 if dt <= 0 else (b - pb) * 100 // dt
+    def ncpu():
+        m = re.match(r"(\d+)(?:-(\d+))?", rd("/sys/devices/system/cpu/online"))
+        return 1 if not m else (int(m.group(2)) - int(m.group(1)) + 1 if m.group(2) else 1)
+    def setc(n):
+        n = max(1, min(8, int(n)))
+        for i in range(7, 0, -1):
+            p = "/sys/devices/system/cpu/cpu%d/online" % i
+            if os.path.exists(p): wr(p, "0" if i >= n else "1")
+    if act == "start":
+        try: pid = int(rd(PID))
+        except ValueError: pid = 0
+        if pid and os.path.exists("/proc/%d" % pid): print("已在运行 pid=%d" % pid); return
+        p = sp(["/usr/local/bin/thyme-powersave", "run"], lg); wr(PID, str(p.pid)); wr(MODE, "auto\n")
+        L(lg, "启动守护 pid=%d idle<%d%% light<%d%% mid<%d%% 采样%ds" % (p.pid, IDLE, LIGHT, MID, SM)); print("省电守护已启动（pid %d）" % p.pid)
+    elif act == "run":
+        wr(PID, str(os.getpid())); cur = ncpu(); hit = None; last = 0
+        while 1:
+            m = rd(MODE)
+            if m.isdigit() and 1 <= int(m) <= 8:
+                if cur != int(m): setc(m); cur = int(m); L(lg, "手动锁定 %s 核" % m)
+                time.sleep(SM); continue
+            pct = busy(); now = int(time.time())
+            if blcur() == 0: t = 1
+            elif os.path.exists("/run/thyme-cast-active"): t = 4
+            elif pct < IDLE: t = 1
+            elif pct < LIGHT: t = 2
+            elif pct < MID: t = 4
+            else: t = 8
+            if t != cur:
+                if t == hit:
+                    if now - last >= DW: setc(t); L(lg, "负载 %d%% → %d核 改为 %d核" % (pct, cur, t)); cur = t; last = now
+                else: hit = t
+            else: hit = t
+            time.sleep(1)
+    elif act == "stop":
+        try: K([int(rd(PID))])
+        except ValueError: pass
+        try: os.unlink(PID)
+        except OSError: pass
+        wr(MODE, "auto\n"); setc(8); L(lg, "停止守护，恢复 8 核"); print("已停止，恢复全核")
+    elif act == "status":
+        print("在线核心 : %d/8  （%s）" % (ncpu(), rd("/sys/devices/system/cpu/online")))
+        print("平均负载 : %s" % " ".join(open("/proc/loadavg").read().split()[:3]))
+        print("当前频率 : %s GHz" % (int(rd("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "0")) / 1e6))
+        try: pid = int(rd(PID))
+        except ValueError: pid = 0
+        print("守护     : %s" % (("运行中 pid=%d  模式=%s" % (pid, rd(MODE))) if pid and os.path.exists("/proc/%d" % pid) else "未运行"))
+        print("屏幕     : %s" % ("已息屏（会降到 1 核）" if blcur() == 0 else "亮屏"))
+    elif act == "set":
+        v = a[1] if len(a) > 1 else "1"; wr(MODE, v + "\n"); print("锁定 %s 核（守护不在跑就直接改）" % v)
+        try: pid = int(rd(PID))
+        except ValueError: pid = 0
+        if not (pid and os.path.exists("/proc/%d" % pid)): setc(v)
+    elif act == "auto": wr(MODE, "auto\n"); print("回到自动模式")
+    elif act == "log":
+        try: print("".join(open(lg).readlines()[-30:]) or "还没有记录")
+        except OSError: print("还没有记录")
+    else: print("用法: thyme-powersave start|run|stop|status|set N|auto|log")
+
+# ---------------- 电源（无 systemd，直接走 reboot(2)） ----------------
+def cmd_power(a):
+    import ctypes
+    act = a[0] if a else ""; lp = "/tmp/thyme-power.log"
+    def call(cmd, arg=None):
+        libc = ctypes.CDLL(None, use_errno=True); ctypes.set_errno(0)
+        r = libc.syscall(142, 0xFEE1DEAD, 672274793, cmd, 0 if arg is None else ctypes.c_char_p(arg.encode()))
+        return r, ctypes.get_errno()
+    def sysrq(ch):
+        try: open("/proc/sysrq-trigger", "w").write(ch); return 1
+        except Exception as e: L(lp, "sysrq %s failed: %s" % (ch, e)); return 0
+    if act == "test": r, e = call(0xDEADBEEF); print("reboot syscall probe: ret=%s errno=%s (期望 -1 / 22 EINVAL)" % (r, e))
+    elif act in ("reboot", "poweroff"):
+        R("sync"); L(lp, act)
+        r, e = call(0x01234567 if act == "reboot" else 0x4321FEDC); L(lp, "%s ret=%s errno=%s" % (act, r, e))
+        if r: sysrq("b" if act == "reboot" else "o")
+    elif act == "fastboot":
+        R("sync"); L(lp, "fastboot")
+        for m in ("fastboot", "bootloader"): r, e = call(0xA1B2C3D4, m); L(lp, "fastboot mode=%s ret=%s errno=%s" % (m, r, e)); time.sleep(0.2)
+        sysrq("b")
+    else: print("用法: thyme-power reboot|poweroff|fastboot|test")
+
+# ---------------- 电源键（evdev） ----------------
+PKL = "/var/log/thyme-powerkey.log"; PKP = "/run/thyme-powerkey.pid"
+def pk_find():
+    try: raw = open("/proc/bus/input/devices").read()
+    except OSError: return None
+    for b in raw.split("\n\n"):
+        if 'Name="' in b and "pwrkey" in b.lower():
+            for ln in b.splitlines():
+                if ln.startswith("H: Handlers="):
+                    for t in ln.split("=", 1)[1].split():
+                        if t.startswith("event"): return "/dev/input/" + t
+def pk_async(cmd):
+    try: S.Popen(cmd, env=dict(os.environ, DISPLAY=":0", HOME="/root", XDG_RUNTIME_DIR="/tmp/runtime-root"), stdout=S.DEVNULL, stderr=S.DEVNULL, start_new_session=True)
+    except Exception as e: L(PKL, "执行失败 %s: %s" % (cmd, e))
+def pk_loop():
+    dev = os.environ.get("THYME_PK_DEV") or pk_find()
+    if not dev: L(PKL, "找不到电源键设备"); sys.exit(1)
+    L(PKL, "监听 %s" % dev); sz = struct.calcsize("llHHi"); wr(PKP, str(os.getpid()))
+    fd = os.open(dev, os.O_RDONLY); t0 = 0.0; down = 0; last = 0.0
+    try:
+        while 1:
+            data = os.read(fd, sz * 64)
+            if not data: time.sleep(0.2); continue
+            for off in range(0, len(data) - sz + 1, sz):
+                _, _, et, code, val = struct.unpack("llHHi", data[off:off + sz])
+                if et != 1 or code != 116: continue
+                if val == 1:
+                    if not down: down = 1; t0 = time.time()
+                elif val == 0 and down:
+                    down = 0; held = time.time() - t0
+                    if time.time() - last < 0.4: continue
+                    last = time.time()
+                    if held >= 2: L(PKL, "长按 %.1fs → 电源菜单" % held); pk_async(["/usr/local/bin/thyme-powermenu"])
+                    else: L(PKL, "短按 %.2fs → 切屏" % held); pk_async(["/usr/local/bin/thyme-screen", "toggle"])
+    finally:
+        os.close(fd)
+        try: os.unlink(PKP)
+        except OSError: pass
+def cmd_powerkey(a):
+    cmd = a[0] if a else "status"
+    def ap():
+        try: pid = int(rd(PKP)); os.kill(pid, 0); return pid
+        except Exception: return 0
+    if cmd == "start":
+        pid = ap()
+        if pid: print("已在运行 (pid %d)" % pid); return
+        sp(["/usr/local/bin/thyme-powerkey", "foreground"]); print("started")
+    elif cmd == "stop":
+        pid = ap()
+        if pid: os.kill(pid, signal.SIGTERM); print("stopped (pid %d)" % pid)
+        else: print("未运行")
+    elif cmd == "foreground": pk_loop()
+    elif cmd == "status": print(("运行中 pid %d，设备 %s" % (ap(), pk_find())) if ap() else "未运行")
+    elif cmd == "log":
+        try: print(open(PKL).read().strip()[-3000:] or "（空）")
+        except OSError: print("（无日志）")
+    else: print("用法: thyme-powerkey start|stop|status|log")
+
+# ---------------- 长按电源键的电源菜单 ----------------
+def cmd_powermenu(a=None):
+    env = dict(os.environ, DISPLAY=":0", HOME="/root", XDG_RUNTIME_DIR="/tmp/runtime-root", LANG="C.UTF-8", LC_ALL="C.UTF-8", GTK_A11Y="none")
+    os.makedirs("/tmp/runtime-root", exist_ok=True)
+    try:
+        _, _, ww, wh = kb_wa()
+        p = S.run(["zenity", "--list", "--title=Power", "--text=", "--column=item", "--hide-header", "--width=%d" % min(820, ww - 40), "--height=%d" % min(1080, wh - 90),
+                   "熄屏 / 亮屏", "重启桌面", "重启手机", "重启到 Fastboot", "关机"], capture_output=True, text=True, env=env)
+    except Exception as e: L("/tmp/thyme-powermenu.log", str(e)); return
+    c = (p.stdout or "").strip()
+    if c == "熄屏 / 亮屏": cmd_screen(["toggle"])
+    elif c == "重启桌面": sp(["/usr/local/bin/desktop", "restart"], "/tmp/powermenu-desktop.log")
+    elif c == "重启手机": sp(["/usr/local/bin/thyme-power", "reboot"], "/tmp/thyme-power.out")
+    elif c == "重启到 Fastboot": sp(["/usr/local/bin/thyme-power", "fastboot"], "/tmp/thyme-power.out")
+    elif c == "关机": sp(["/usr/local/bin/thyme-power", "poweroff"], "/tmp/thyme-power.out")
+# ---------------- 投屏（x11vnc + websockify + noVNC） ----------------
+CF = "/run/thyme-cast-active"; CPW = "/root/.thyme-cast.pass"; CPIN = "/root/.thyme-cast.pin"; CL = "/tmp/thyme-cast.log"; CSL = "/tmp/thyme-cast-super.log"
+def cast_conf():
+    if not os.path.exists("/etc/thyme-cast.conf"): wr("/etc/thyme-cast.conf", "# thyme 投屏配置\nPORT_RFB=5901\nPORT_WEB=6080\n")
+    c = {"PORT_RFB": "5901", "PORT_WEB": "6080", "VNC_WAIT": "5", "VNC_DEFER": "5", "VNC_SCALE": ""}
+    for ln in rd("/etc/thyme-cast.conf").splitlines():
+        ln = ln.strip()
+        if ln and not ln.startswith("#") and "=" in ln: k, v = ln.split("=", 1); c[k.strip()] = v.strip()
+    return c
+def cast_up(c):
+    return bool(gp("x11vnc -display :0 -rfbport %s" % c["PORT_RFB"])) and bool(gp("websockify.*%s.*127.0.0.1:%s" % (c["PORT_WEB"], c["PORT_RFB"])))
+def cast_url(c): return "http://%s:%s/vnc.html?autoconnect=1&resize=scale&quality=6&compression=2&reconnect=1&password=%s" % (dip(), c["PORT_WEB"], rd(CPIN).strip())
+def cast_toast(title, body, secs=12):
+    try:
+        p = S.Popen(["/usr/local/bin/thyme-toast", str(secs)], stdin=S.PIPE, stdout=S.DEVNULL, stderr=S.DEVNULL, start_new_session=True)
+        p.stdin.write((title + "\n" + body + "\n").encode("utf-8")); p.stdin.close()
+    except Exception: pass
+def cast_start(c):
+    if not os.path.exists(CPW):
+        pin = "".join(random.choice("234789") for _ in range(6)); wr(CPIN, pin + "\n"); os.chmod(CPIN, 0o600)
+        R("x11vnc -storepasswd %s %s" % (pin, CPW)); os.chmod(CPW, 0o600)
+    wr(CF, "")
+    if not gp("thyme-cast-super"): sp(["/usr/local/bin/thyme-cast-super"], CSL); time.sleep(3)
+    ip, web, pin = dip(), c["PORT_WEB"], rd(CPIN)
+    print("投屏已开：%s" % cast_url(c)); print("6 位密码：%s" % pin)
+    cast_toast("投屏已开启", "电脑浏览器打开：\nhttp://%s:%s/vnc.html\n\n打开后输入密码：%s\n（用 thyme-cast url 给出的链接可免输密码直达）\n\n15 秒后自动消失，不影响投屏；再点一次“投”图标即关闭" % (ip, web, pin), 15)
+def cast_stop(c):
+    try: os.unlink(CF)
+    except OSError: pass
+    K(gp("thyme-cast-super")); K(gp("websockify.*%s.*127.0.0.1:%s" % (c["PORT_WEB"], c["PORT_RFB"]))); K(gp("x11vnc -display :0 -rfbport %s" % c["PORT_RFB"]))
+    print("投屏已关闭"); cast_toast("投屏已关闭", "投屏服务已停止，已恢复息屏策略。", 6)
+def cmd_cast(a):
+    c = cast_conf(); act = a[0] if a else ""
+    if act in ("start", "on"): cast_start(c)
+    elif act in ("stop", "off"): cast_stop(c)
+    elif act == "restart": cast_stop(c); time.sleep(1); cast_start(c)
+    elif act == "toggle": (cast_stop if cast_up(c) else cast_start)(c)
+    elif act == "status":
+        r, w = c["PORT_RFB"], c["PORT_WEB"]
+        if cast_up(c): print("投屏运行中：http://%s:%s/vnc.html   密码 %s" % (dip(), w, rd(CPIN)))
+        elif gp("websockify.*%s.*127.0.0.1:%s" % (w, r)): print("投屏异常：网页服务在、画面服务(x11vnc)不在 → 请再点一次“投”图标重启")
+        elif gp("x11vnc -display :0 -rfbport %s" % r): print("投屏异常：画面服务在、网页服务(websockify)不在 → 请再点一次“投”图标重启")
+        else: print("投屏未运行（thyme-cast start 开启）")
+    elif act == "pin": print(rd(CPIN))
+    elif act == "url": print(cast_url(c))
+    else: print("用法: thyme-cast start|stop|toggle|status|pin|url"); return 1
+def cmd_cast_super(a=None):
+    c = cast_conf(); rfb, web = c["PORT_RFB"], c["PORT_WEB"]
+    wt, df, sc = c.get("VNC_WAIT") or "5", c.get("VNC_DEFER") or "5", c.get("VNC_SCALE", "")
+    vnc = wb = None; tick = 0; bad = 0
+    def vnc_probe():
+        # x11vnc 进程活着不等于还能接客：libvncserver 偶发卡死后 listen 队列只堆不接（ss 里 Recv-Q 持续 >0）。
+        # 每 10 秒真连一次 127.0.0.1:rfb 读 RFB 问候语，连续两次读不到就判死重启。
+        try:
+            import socket as _sk
+            so = _sk.create_connection(("127.0.0.1", int(rfb)), timeout=1.5)
+            so.settimeout(1.5); d = so.recv(12); so.close()
+            return d.startswith(b"RFB")
+        except Exception:
+            return False
+    while os.path.exists(CF):
+        if not vnc or vnc.poll() is not None:
+            av = ["x11vnc", "-display", ":0", "-rfbport", rfb, "-listen", "127.0.0.1", "-noipv6", "-rfbauth", CPW, "-forever", "-shared", "-repeat",
+                  "-noxrecord", "-nosel", "-nobell", "-nolookup", "-wait", wt, "-defer", df, "-cursor", "most", "-speeds", "lan"]
+            if sc: av += ["-scale", sc]
+            vnc = sp(av, CL); L(CSL, "start x11vnc pid=%d wait=%s defer=%s scale=%s" % (vnc.pid, wt, df, sc or "1")); time.sleep(2); bad = 0
+        if not wb or wb.poll() is not None:
+            wb = sp(["websockify", "--web", "/usr/share/novnc", web, "127.0.0.1:" + rfb], CL); L(CSL, "start websockify pid=%d" % wb.pid); time.sleep(1)
+        tick += 1
+        if tick % 5 == 0 and vnc and vnc.poll() is None:
+            if vnc_probe(): bad = 0
+            else:
+                bad += 1; L(CSL, "x11vnc probe failed(%d) pid=%d" % (bad, vnc.pid))
+                if bad >= 2:
+                    L(CSL, "x11vnc unresponsive -> restart pid=%d" % vnc.pid)
+                    try: vnc.kill()
+                    except Exception: pass
+                    try: vnc.wait(3)
+                    except Exception: pass
+                    vnc = None; bad = 0; tick = 0
+        try:
+            if os.path.getsize(CL) > 8 * 1024 * 1024: open(CL, "w").close()
+        except OSError: pass
+        time.sleep(2)
+    for p in (vnc, wb):
+        if p and p.poll() is None:
+            try: os.kill(p.pid, signal.SIGTERM)
+            except OSError: pass
+    L(CSL, "supervisor exit")
+
+# ---------------- 屏幕提示框 ----------------
+def cmd_toast(a):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, GLib
+    to = float(a[0]) if a else 12.0
+    lines = sys.stdin.buffer.read().decode("utf-8", "replace").splitlines() or [""]
+    title, body = lines[0].strip() or "提示", "\n".join(lines[1:]).strip()
+    CSS = b"window{background-color:#131a22;}#t{color:#e8f0f8;font-size:30px;font-weight:bold;}#b{color:#cfe0ee;font-size:24px;}"
+    win = Gtk.Window(); win.set_decorated(False); win.set_keep_above(True); win.set_position(Gtk.WindowPosition.CENTER_ALWAYS)
+    win.set_skip_taskbar_hint(True); win.set_default_size(900, -1)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18); box.set_border_width(36)
+    for txt, nm in ((title, "t"), (body, "b")):
+        if not txt: continue
+        lab = Gtk.Label(label=txt, name=nm); lab.set_line_wrap(True); lab.set_xalign(0); box.pack_start(lab, False, False, 0)
+    prov = Gtk.CssProvider(); prov.load_from_data(CSS); win.add(box)
+    win.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    win.show_all(); win.present(); GLib.timeout_add(int(to * 1000), Gtk.main_quit); Gtk.main()
+
+# ---------------- 屏幕旋转 + 触摸矩阵 ----------------
+def cmd_orient(a):
+    rot = (a[0] if a else "") or rd("/etc/thyme-orient") or "normal"
+    if rot not in ("normal", "left", "right", "inverted"): print("用法: thyme-orient normal|left|right|inverted"); return 1
+    rc, out = R("xrandr --output DSI-1 --rotate %s 2>&1" % rot, 15)
+    if rc: print("旋转失败：%s" % out.strip()); return 1
+    M = {"normal": "1 0 0 0 1 0 0 0 1", "left": "0 -1 1 1 0 0 0 0 1", "right": "0 1 0 -1 0 1 0 0 1", "inverted": "-1 0 1 0 -1 1 0 0 1"}[rot]
+    for ln in R("xinput list --short", 5)[1].splitlines():
+        if "fts" in ln.lower() and "pointer" in ln.lower():
+            m = re.search(r"id=(\d+)", ln)
+            if m and R("xinput set-prop %s 'Coordinate Transformation Matrix' %s" % (m.group(1), M), 5)[0] == 0: print("touch id=%s matrix=%s" % (m.group(1), M))
+    wr("/etc/thyme-orient", rot + "\n")
+    print("屏幕方向：正常竖屏" if rot == "normal" else "屏幕方向：%s" % rot)
+
+# ---------------- 字号 / 密度档位 ----------------
+SCALES = {"0": (12, 13, 15, 30, 84), "1": (15, 16, 18, 36, 98), "2": (18, 19, 22, 42, 112), "3": (22, 24, 26, 48, 108)}
+def cmd_scale(a):
+    lv = (a[0] if a else "") or rd("/etc/thyme-scale") or "1"
+    if lv not in SCALES: print("用法: thyme-scale 0|1|2|3"); return 1
+    FS, TF, BF, KF, PH = SCALES[lv]
+    wr("/etc/thyme-scale", lv + "\n"); wr("/etc/thyme-kbd-font", "%d\n" % KF); wr("/etc/thyme-term-font", "DejaVu Sans Mono %d\n" % FS)
+    os.makedirs("/root/.config/gtk-3.0", exist_ok=True)
+    wr("/root/.config/gtk-3.0/settings.ini", "[Settings]\ngtk-font-name = DejaVu Sans %d\ngtk-icon-theme-name = Adwaita\ngtk-theme-name = Adwaita\n"
+       "gtk-application-prefer-dark-theme = true\ngtk-cursor-theme-size = 36\n" % FS)
+    if shutil.which("xfconf-query"):
+        for c, p, v in (("xsettings", "/Gtk/FontName", "DejaVu Sans %d" % FS), ("xsettings", "/Gtk/MonospaceFontName", "DejaVu Sans Mono %d" % FS),
+                        ("xsettings", "/Gtk/TitlebarFontName", "DejaVu Sans Bold %d" % TF), ("xfwm4", "/general/title_font", "DejaVu Sans Bold %d" % TF),
+                        ("xfce4-panel", "/panels/panel-1/size", str(PH))):
+            R('xfconf-query -c %s -p %s -s "%s"' % (c, p, v), 5)
+        for ck in ("/plugins/plugin-17", "/plugins/plugin-2"):
+            R('xfconf-query -c xfce4-panel -p %s/digital-time-font -s "DejaVu Sans Bold %d"' % (ck, BF), 5)
+            R('xfconf-query -c xfce4-panel -p %s/digital-date-font -s "DejaVu Sans %d"' % (ck, TF), 5)
+    if cp("onboard"): cmd_kbd(["toggle"]); time.sleep(1); cmd_kbd(["toggle"])
+    print("字号档位 %s：GTK %dpt / 面板高 %dpx / 键盘 %dpx" % (lv, FS, PH, KF))
+
+# ---------------- 屏幕键盘（Onboard Phone 布局） ----------------
+KBS = "/run/thyme-kbd.state"; KBW = "/run/thyme-kbd-watch.pid"; KBL = "/tmp/thyme-kbd.log"
+KBSKIP = ("xvkbd", "onboard", "xfce4-panel", "xfwm4", "xfdesktop")
+KBG = re.compile(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)\s+([+-]-?\d+)([+-]-?\d+)\s*$")
+def kbh(): return int(os.environ.get("THYME_KBD_HEIGHT") or "430")
+def kb_ss():
+    m = re.search(r"current (\d+) x (\d+)", R("xrandr --current", 4)[1])
+    if m: return int(m.group(1)), int(m.group(2))
+    m = re.search(r"dimensions:\s*(\d+)x(\d+)", R("xdpyinfo", 4)[1])
+    return (int(m.group(1)), int(m.group(2))) if m else (1080, 2340)
+def kb_wa():
+    m = re.search(r"=\s*(.+)", R("xprop -root _NET_WORKAREA", 4)[1])
+    if m:
+        n = [int(x) for x in re.findall(r"-?\d+", m.group(1))]
+        if len(n) >= 4 and n[2] > 0 and n[3] > 0: return n[0], n[1], n[2], n[3]
+    sw, sh = kb_ss(); return 0, 0, sw, sh - 96
+def kb_pg(line):
+    m = KBG.search(line)
+    if not m: return None
+    g = [int(x.replace("+-", "-")) for x in m.groups()]; return g[0], g[1], g[4], g[5]
+def kb_tree(): return R("xwininfo -root -tree", 5)[1].splitlines()
+def kb_frame(win, lines=None):
+    lines = lines if lines is not None else kb_tree(); pat = re.compile(r"\s*0x%x\b" % int(win))
+    for i, l in enumerate(lines):
+        if pat.match(l):
+            cg = kb_pg(l)
+            if not cg: return None
+            cw, ch, cx, cy = cg
+            for j in range(i - 1, max(-1, i - 8), -1):
+                fg = kb_pg(lines[j])
+                if fg:
+                    fw, fh, fx, fy = fg
+                    if fw >= cw and fh >= ch and fx <= cx and fy <= cy: return (fx, fy, fw, fh), (cx, cy, cw, ch)
+            return None
+def kb_borders(win):
+    fr = kb_frame(win)
+    if not fr: return None
+    (fx, fy, fw, fh), (cx, cy, cw, ch) = fr
+    return (cx - fx, cy - fy, fw - (cx - fx) - cw, fh - (cy - fy) - ch)
+def kb_find():
+    for i in [int(x) for x in R("xdotool search --onlyvisible --class onboard", 4)[1].split() if x.isdigit()]:
+        fr = kb_frame(i)
+        if fr and fr[0][2] > 400 and fr[0][3] > 150: return i
+    return 0
+def kb_act():
+    try: return int(R("xdotool getactivewindow", 4)[1].splitlines()[0])
+    except Exception: return 0
+def kb_app(win):
+    if not win or win <= 1: return 0
+    cls = R("xprop -id %d WM_CLASS" % win, 4)[1].lower()
+    if not cls or "not found" in cls or any(s in cls for s in KBSKIP): return 0
+    fr = kb_frame(win)
+    return bool(fr and fr[1][2] >= 200 and fr[1][3] >= 120)
+def kb_load():
+    try: return json.load(open(KBS))
+    except Exception: return {}
+def kb_save(st):
+    try: open(KBS + ".tmp", "w").write(json.dumps(st)); os.replace(KBS + ".tmp", KBS)
+    except Exception as e: L(KBL, "save_state failed %s" % e)
+def kb_clear():
+    try: os.unlink(KBS)
+    except OSError: pass
+def kb_apply(win, fx, fy, fw, fh):
+    b = kb_borders(win)
+    if b is None: return 0
+    l, t, r, bt = b; cw, ch = fw - l - r, fh - t - bt
+    if cw < 100 or ch < 80: return 0
+    R("xdotool windowsize %d %d %d" % (win, cw, ch), 4); R("xdotool windowmove %d %d %d" % (win, fx, fy), 4); return 1
+def kb_ismax(win): return "_NET_WM_STATE_MAXIMIZED" in R("xprop -id %d _NET_WM_STATE" % win, 4)[1]
+def kb_max(win, on):
+    if not shutil.which("wmctrl"): return 0
+    R("wmctrl -ir %d -b %s,maximized_vert,maximized_horz" % (win, "add" if on else "remove"), 4); time.sleep(0.15); return 1
+def kb_fit(win, top):
+    was = kb_ismax(win)
+    if was: kb_max(win, 0)
+    fr = kb_frame(win); b = kb_borders(win)
+    if not fr or b is None: return None
+    fx, fy, fw, fh = fr[0]; sw, sh = kb_ss(); ny = fy if 0 <= fy <= top - 160 else 0
+    if not kb_apply(win, 0, ny, sw, top - ny): return None
+    return {"frame": [fx, fy, fw, fh], "borders": list(b), "maximized": was}
+def kb_restore(st):
+    win, orig = st.get("target"), st.get("orig")
+    if not win or not orig: return
+    if isinstance(orig, list): fx, fy, fw, fh, l, t, r, b = orig; was = 0
+    else: fx, fy, fw, fh = orig["frame"]; l, t, r, b = orig["borders"]; was = orig.get("maximized", 0)
+    R("xdotool windowsize %d %d %d" % (win, max(100, fw - l - r), max(80, fh - t - b)), 4); R("xdotool windowmove %d %d %d" % (win, fx, fy), 4)
+    if was: kb_max(win, 1)
+def kb_hint():
+    if R("xfconf-query -c xfwm4 -p /general/focus_hint", 3)[1].strip() == "true": return
+    R("xfconf-query -c xfwm4 -p /general/focus_hint -s true", 3); sp(["xfwm4", "--replace"]); time.sleep(1.5); L(KBL, "focus_hint set true; xfwm4 replaced")
+def kb_stopw():
+    try: os.kill(int(rd(KBW)), 15)
+    except Exception: pass
+    try: os.unlink(KBW)
+    except OSError: pass
+def kb_show():
+    if kb_find(): return 0
+    kb_hint(); senv()
+    for k, v in (("org.onboard.keyboard touch-input", "none"), ("org.onboard.keyboard input-event-source", "GTK"), ("org.onboard.keyboard key-synth", "XTest")):
+        R("gsettings set %s %s" % (k, v), 5)
+    sw, sh = kb_ss(); wx, wy, ww, wh = kb_wa(); tgt = kb_act(); fh = kbh(); fy = wy + wh - fh
+    with open("/tmp/onboard-kbd.log", "a") as lf:
+        S.Popen(["onboard", "-l", "Phone", "-s", "%dx%d" % (sw, fh), "-x", str(wx), "-y", str(fy)], stdin=S.DEVNULL, stdout=lf, stderr=lf, start_new_session=True)
+    kbd = 0
+    for _ in range(80):
+        time.sleep(0.1); kbd = kb_find()
+        if kbd: break
+    if not kbd: L(KBL, "show: onboard 未出现"); return 1
+    time.sleep(0.3); L(KBL, "show kbd=%s frame=%s target=%s" % (kbd, kb_frame(kbd), tgt))
+    st = {"kbd": kbd, "target": None, "orig": None}
+    if kb_app(tgt):
+        o = kb_fit(tgt, fy)
+        if o: st["target"], st["orig"] = tgt, o
+    kb_save(st); R("xdotool windowraise %d" % kbd, 4); kb_stopw(); sp([sys.executable, os.path.realpath(__file__), "kbd-watch"]); return 0
+def kb_hide():
+    kb_stopw(); st = kb_load()
+    if st: kb_restore(st)
+    kb_clear(); R("pkill -x onboard", 4); L(KBL, "hide restored=%s" % (st.get("target") if st else None)); return 0
+def kb_watch():
+    wr(KBW, str(os.getpid())); L(KBL, "watch start pid=%d" % os.getpid())
+    while 1:
+        kbd = kb_find(); st = kb_load()
+        if not kbd:
+            if st: kb_restore(st); kb_clear()
+            break
+        R("xdotool windowraise %d" % kbd, 4); aw = kb_act()
+        if aw and aw not in (st.get("kbd"), st.get("target")) and kb_app(aw):
+            if st: kb_restore(st)
+            fr = kb_frame(kbd); wx, wy, ww, wh = kb_wa()
+            top = fr[0][1] if fr else wy + wh - kbh()
+            o = kb_fit(aw, top); kb_save({"kbd": kbd, "target": aw if o else None, "orig": o}); L(KBL, "watch fit %s kb_top=%s" % (aw, top))
+        time.sleep(0.35)
+    L(KBL, "watch exit")
+def cmd_kbd(a):
+    cmd = a[0] if a else "status"
+    if cmd == "show": return kb_show()
+    if cmd == "hide": return kb_hide()
+    if cmd == "toggle": return kb_hide() if kb_find() else kb_show()
+    if cmd == "watch": return kb_watch()
+    if cmd == "status":
+        kbd = kb_find()
+        print("onboard: %s" % (kbd or "未运行"))
+        if kbd: print("kbd frame: %s" % (kb_frame(kbd),))
+        print("workarea: %s screen=%sx%s" % ((kb_wa(),) + kb_ss())); print("state: %s" % json.dumps(kb_load(), ensure_ascii=False))
+        try: os.kill(int(rd(KBW)), 0); print("watcher: running")
+        except Exception: print("watcher: not running")
+        return 0
+    print("用法: thyme-kbd show|hide|toggle|watch|status"); return 1
+# ---------------- 设置中心（GTK3 触摸版） ----------------
+def cmd_settings(a=None):
+    import gi
+    gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
+    from gi.repository import Gtk as G, Gdk, GLib
+    senv()
+    CSS = b"""
+* { font-family: "DejaVu Sans"; font-size: 30px; }
+window, notebook, scrolledwindow, viewport, .page, box { background-color: #0f141b; }
+notebook { border-width: 0; }
+notebook tab { background-color: #151d27; color: #9fb3c6; border-radius: 16px; margin: 6px 4px; padding: 16px 20px; border: 1px solid #212d3b; min-height: 72px; }
+notebook tab:checked { background-color: #2f7fd0; color: #ffffff; border-color: #4f9de8; }
+.header { background-color: #141b24; padding: 16px 20px; }
+.title { font-size: 48px; font-weight: bold; color: #e8f1fa; }
+button { min-height: 128px; border-radius: 18px; background-image: none; background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849; padding: 16px 20px; }
+button:hover { background-color: #24313f; }
+button.sel { background-color: #2f7fd0; border-color: #4f9de8; color: #ffffff; }
+button.warn { background-color: #3a2028; border-color: #5a2a33; color: #ffd6de; }
+button.go { background-color: #1f5c3a; border-color: #2c7a4e; color: #d6ffe6; }
+card { background-color: #151d27; border-radius: 20px; padding: 18px; }
+label.dim { color: #8fa2b3; font-size: 24px; }
+label.big { font-size: 40px; color: #ffffff; }
+label.val { color: #7fd1ff; font-size: 30px; }
+label.tab { font-size: 34px; padding: 4px 2px; }
+entry { min-height: 104px; font-size: 30px; background-color: #1b2531; color: #ffffff; border-radius: 16px; border: 1px solid #2b3849; }
+list { background-color: transparent; }
+"""
+    wc = {"t": 0.0, "v": ("未连接", "点击「扫描」选择网络")}
+    sc_ = {"t": 0.0, "rows": None}
+
+    def wifi_summary(force=0):
+        if not force and time.time() - wc["t"] < 25: return wc["v"]
+        o = R("wifi status", 1.5)[1]
+        ss = re.search(r"^ssid=(.*)$", o, re.M); ip = re.search(r"^ip_address=(\S+)", o, re.M); fq = re.search(r"^freq=(\d+)", o, re.M)
+        if not ss: res = ("未连接", "点击「扫描」选择网络")
+        else:
+            p = ([ip.group(1)] if ip else [])
+            if fq:
+                m = int(fq.group(1)); p.append("%d MHz%s" % (m, " / 5G" if m > 3000 else " / 2.4G"))
+            res = (ss.group(1) or "(隐藏网络)", " · ".join(p) or "已连接")
+        wc["t"] = time.time(); wc["v"] = res; return res
+
+    def ime_state():
+        v = R("fcitx5-remote", 6)[1].strip().splitlines(); v = v[-1].strip() if v else ""
+        if v == "0": return "输入法已关闭", "所有按键直接输入英文"
+        if v == "1": return "英文（键盘布局）", "拼音未激活，点「中 / 英」可切换"
+        nm = R("fcitx5-remote -n", 6)[1].strip()
+        return "中文输入法", ("当前引擎：" + nm if nm else "点「中 / 英」可切回英文")
+
+    def uptime_text():
+        try: s = int(float(open("/proc/uptime").read().split()[0])); return "%d 小时 %d 分" % (s // 3600, s % 3600 // 60)
+        except Exception: return "?"
+    def ip_text():
+        m = re.search(r"inet (\S+)", R("ip -4 -br addr show wlan0", 6)[1]); return m.group(1) if m else "无 IPv4"
+    def disk_text():
+        p = R("df -h /|tail -1", 6)[1].split()
+        return "已用 %s / 共 %s（剩余 %s）" % (p[2], p[1], p[3]) if len(p) >= 4 else "?"
+    def containers_text():
+        ls = [l for l in R("docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null", 12)[1].splitlines() if l.strip()]
+        return "、".join(l.split()[0] for l in ls) if ls else "无运行中的容器"
+
+    def BOX(v=1, sp=10): return G.Box(orientation=G.Orientation.VERTICAL if v else G.Orientation.HORIZONTAL, spacing=sp)
+    def B(t, cb, cls=None, w=None):
+        b = G.Button(label=t)
+        if cls: b.get_style_context().add_class(cls)
+        if w: b.set_size_request(w, -1)
+        b.connect("clicked", cb); return b
+    def CARD(*ch):
+        b = BOX(); b.get_style_context().add_class("card")
+        for c in ch: b.pack_start(c, False, False, 0)
+        return b
+    def VAL():
+        v = G.Label(label="", xalign=0); v.get_style_context().add_class("val"); return v
+    def ROW(title, val=None, sub=None):
+        b = BOX(0, 12); l = BOX(1, 2)
+        t = G.Label(label=title, xalign=0); t.get_style_context().add_class("big"); l.pack_start(t, False, False, 0)
+        if sub:
+            s = G.Label(label=sub, xalign=0); s.get_style_context().add_class("dim"); l.pack_start(s, False, False, 0)
+        b.pack_start(l, True, True, 0)
+        if val is not None: b.pack_start(val, False, False, 0)
+        return b
+    def PAGE():
+        sc = G.ScrolledWindow(); sc.set_policy(G.PolicyType.NEVER, G.PolicyType.AUTOMATIC)
+        b = BOX(1, 14); b.get_style_context().add_class("page"); sc.add(b); return sc, b
+    def GRID(btns, cols=2):
+        g = G.Grid(row_spacing=10, column_spacing=10)
+        for i, b in enumerate(btns): g.attach(b, i % cols, i // cols, 1, 1)
+        return g
+    def HSC(lo, hi, step, val):
+        s = G.Scale.new_with_range(G.Orientation.HORIZONTAL, lo, hi, step); s.set_value(val); s.set_draw_value(False); s.set_size_request(-1, 120); return s
+
+    class S(G.Window):
+        def __init__(self):
+            super().__init__(); self._ld = 0
+            self.set_decorated(False); wx, wy, ww, wh = kb_wa(); self.set_default_size(min(1052, ww - 8), min(2060, wh - 8)); self.move(wx + 4, wy + 4); self.set_title("设置"); self.set_keep_above(True)
+            pr = G.CssProvider(); pr.load_from_data(CSS)
+            G.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), pr, G.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            root = BOX(1, 0); self.add(root)
+            hd = BOX(0, 10); hd.get_style_context().add_class("header")
+            t = G.Label(label="设置", xalign=0); t.get_style_context().add_class("title"); hd.pack_start(t, True, True, 0)
+            hd.pack_start(B("✕", lambda *_: self.close(), "warn", 140), False, False, 0); root.pack_start(hd, False, False, 0)
+            nb = G.Notebook(); self.nb = nb; self.pages = []
+            for nm, fn in (("显示", self.pg_display), ("网络", self.pg_network), ("输入法", self.pg_ime), ("系统", self.pg_system), ("蓝牙", self.pg_bt)):
+                pg = fn(); lab = G.Label(label=nm); lab.get_style_context().add_class("tab"); nb.append_page(pg, lab); self.pages.append(pg)
+            root.pack_start(nb, True, True, 0)
+            self.load_state(); GLib.timeout_add_seconds(4, self.tick); self.connect("destroy", G.main_quit)
+
+        # ---------- 显示 ----------
+        def pg_display(self):
+            wrap, box = PAGE(); self.bl_max = blmax()
+            self.bl_val = VAL(); self.sc_bl = HSC(0, self.bl_max, 1, blcur()); self.sc_bl.connect("value-changed", self.on_bl); self.bl_at = 0
+            q = BOX(0, 10)
+            for pc in (30, 60, 100): q.pack_start(B("%d%%" % pc, lambda b, p=pc: self.sc_bl.set_value(self.bl_max * p // 100)), True, True, 0)
+            box.pack_start(CARD(ROW("屏幕亮度", self.bl_val), self.sc_bl, q), False, False, 0)
+            self.rr_val = VAL(); self.b90 = B("90 Hz", lambda *_: self.set_mode(90)); self.b60 = B("60 Hz", lambda *_: self.set_mode(60))
+            h = BOX(0, 10); h.pack_start(self.b90, True, True, 0); h.pack_start(self.b60, True, True, 0)
+            box.pack_start(CARD(ROW("刷新率", self.rr_val, "90Hz 更顺滑，60Hz 更省电"), h), False, False, 0)
+            self.ori_val = VAL()
+            ob = [B(t, lambda _b, k=k: self.set_orient(k)) for t, k in (("正常", "normal"), ("左转 90°", "left"), ("右转 90°", "right"), ("倒置 180°", "inverted"))]
+            box.pack_start(CARD(ROW("屏幕方向", self.ori_val, "旋转会同时校正触摸坐标"), GRID(ob)), False, False, 0)
+            self.scale_val = VAL()
+            sb = [B(t, lambda _b, l=l: self.set_scale(l)) for l, t in (("0", "小"), ("1", "标准"), ("2", "大"), ("3", "超大"))]
+            h = BOX(0, 10)
+            for b in sb: h.pack_start(b, True, True, 0)
+            box.pack_start(CARD(ROW("界面字号 / 密度", self.scale_val, "改完需要重启桌面会话"), h), False, False, 0)
+            box.pack_start(B("应用并重启桌面会话", lambda *_: self.restart_desktop(), "go"), False, False, 0)
+            return wrap
+
+        def on_bl(self, s):
+            if self._ld: return
+            v = int(s.get_value()); self.bl_val.set_text("%d / %d" % (v, self.bl_max))
+            if time.time() - self.bl_at < 0.15: return
+            self.bl_at = time.time(); blw(v); wr("/run/thyme-brightness", str(v))
+        def set_mode(self, hz):
+            rot = rd("/etc/thyme-orient") or "normal"
+            R("xrandr --output DSI-1 --mode 1080x2340 --rate %d --rotate %s" % (hz, rot)); self.load_state()
+        def set_orient(self, k):
+            c, o = R("/usr/local/bin/thyme-orient %s" % k, 15)
+            if c: self.toast("旋转失败：%s" % o.strip())
+            self.load_state()
+        def set_scale(self, l):
+            R("/usr/local/bin/thyme-scale %s" % l); self.toast("字号已设为 %s，重启桌面后全部生效" % {"0": "小", "1": "标准", "2": "大", "3": "超大"}[l]); self.load_state()
+
+        # ---------- 网络 ----------
+        def pg_network(self):
+            wrap, box = PAGE(); self.wifi_ssid = G.Label(label="", xalign=0); self.wifi_ssid.get_style_context().add_class("big")
+            self.wifi_sub = G.Label(label="", xalign=0); self.wifi_sub.get_style_context().add_class("dim")
+            bs = BOX(0, 10); bs.pack_start(B("扫描周边网络", lambda *_: self.scan_wifi(), "go"), True, True, 0)
+            bs.pack_start(B("断开", lambda *_: self.wifi_action("disconnect")), True, True, 0); bs.pack_start(B("套用静态 IP", lambda *_: self.wifi_action("ip")), True, True, 0)
+            box.pack_start(CARD(self.wifi_ssid, self.wifi_sub, bs), False, False, 0)
+            self.net_hint = G.Label(label="点网络名即可连接；需要密码时会自动弹出键盘", xalign=0); self.net_hint.get_style_context().add_class("dim")
+            box.pack_start(self.net_hint, False, False, 0)
+            self.net_list = G.ListBox(); self.net_list.set_selection_mode(G.SelectionMode.NONE); self.net_list.connect("row-activated", self.on_net_row)
+            box.pack_start(self.net_list, False, False, 0)
+            st = G.Label(label="已保存网络", xalign=0); st.get_style_context().add_class("big"); self.saved_box = BOX(1, 8)
+            box.pack_start(CARD(st, self.saved_box), False, False, 0)
+            return wrap
+
+        def scan_wifi(self):
+            self.net_hint.set_text("扫描中…（约 6 秒）")
+            for c in self.net_list.get_children(): self.net_list.remove(c)
+            T.Thread(target=lambda: GLib.idle_add(self.fill_nets, R("wifi list", 25)[1]), daemon=True).start()
+
+        def fill_nets(self, out):
+            n = 0
+            for ln in out.splitlines():
+                m = re.match(r"^(.*?)\s+(-?\d+)\s+dBm\s+sig=(\S*)\s+(\S+)", ln)
+                if not m or not m.group(1).strip(): continue
+                ssid, dbm, fl = m.group(1).strip(), int(m.group(2)), m.group(3)
+                r = G.ListBoxRow(); hb = BOX(0, 12); hb.set_border_width(12)
+                lb = G.Label(label="%s\n%s" % (ssid, "加密" if "[WPA" in fl else "开放"), xalign=0); lb.get_style_context().add_class("big")
+                sg = G.Label(label="%s %d dBm" % ("▮" * max(1, min(4, (dbm + 100) // 12)), dbm), xalign=1); sg.get_style_context().add_class("val")
+                hb.pack_start(lb, True, True, 0); hb.pack_start(sg, False, False, 0); r.add(hb); r.ssid = ssid; r.flags = fl
+                self.net_list.add(r); n += 1
+            self.net_list.show_all(); self.net_hint.set_text("找到 %d 个网络" % n if n else "没扫到网络，确认 wlan0 已启用后重试")
+
+        def on_net_row(self, _lb, row):
+            s = getattr(row, "ssid", None)
+            if s: self.ask_password(s) if "[WPA" in getattr(row, "flags", "") else self.connect_wifi(s, "--open")
+
+        def ask_password(self, ssid):
+            d = G.Dialog(title="连接 %s" % ssid, transient_for=self, flags=0); d.set_decorated(True); d.set_default_size(1000, 420)
+            d.add_button("取消", G.ResponseType.CANCEL); d.add_button("连接", G.ResponseType.OK).get_style_context().add_class("go")
+            bx = d.get_content_area(); bx.set_spacing(14); bx.set_border_width(20)
+            lb = G.Label(label="输入 Wi-Fi 密码", xalign=0); lb.get_style_context().add_class("big"); bx.pack_start(lb, False, False, 0)
+            e = G.Entry(); e.set_visibility(False); e.set_input_purpose(G.InputPurpose.PASSWORD); e.set_placeholder_text("密码")
+            e.connect("focus-in-event", lambda *_: self.kbd(1)); bx.pack_start(e, False, False, 0)
+            h = G.Label(label="点输入框会弹出屏幕键盘", xalign=0); h.get_style_context().add_class("dim"); bx.pack_start(h, False, False, 0)
+            d.show_all(); r = d.run(); pw = e.get_text(); d.destroy(); self.kbd(0)
+            if r == G.ResponseType.OK: self.connect_wifi(ssid, pw) if pw else self.toast("密码为空，已取消")
+
+        def connect_wifi(self, ssid, pw):
+            self.net_hint.set_text("正在连接 %s…" % ssid)
+            def w():
+                c, o = R("wifi connect %s %s" % (shlex.quote(ssid), shlex.quote(pw)), 45); GLib.idle_add(self.after_conn, ssid, c, o)
+            T.Thread(target=w, daemon=True).start()
+        def after_conn(self, ssid, c, o):
+            self.net_hint.set_text(("已连接 " + ssid) if "已连接" in o else ("连接失败：%s" % (o.strip().splitlines()[-1][:80] if o.strip() else ""))); self.load_state()
+        def wifi_action(self, w):
+            o = R("wifi " + w, 20)[1]; self.net_hint.set_text(o.strip().splitlines()[0] if o.strip() else w); self.load_state()
+        def fill_saved(self):
+            if time.time() - sc_["t"] < 12 and sc_["rows"] is not None: return
+            for c in self.saved_box.get_children(): self.saved_box.remove(c)
+            rows = [l for l in R("wifi saved", 2)[1].splitlines() if re.match(r"^\d+\t", l)]; sc_["t"] = time.time(); sc_["rows"] = rows
+            if not rows:
+                l = G.Label(label="还没有保存的网络", xalign=0); l.get_style_context().add_class("dim"); self.saved_box.pack_start(l, False, False, 0)
+            for l in rows:
+                f = l.split("\t"); f = f + ["?"] * (3 - len(f)); hb = BOX(0, 10)
+                hb.pack_start(G.Label(label=f[1], xalign=0), True, True, 0)
+                b = B("忘记", lambda _b, n=f[0]: (R("wifi forget %s" % n), self.fill_saved()), "warn", 120); hb.pack_start(b, False, False, 0)
+                self.saved_box.pack_start(hb, False, False, 0)
+            self.saved_box.show_all()
+
+        # ---------- 蓝牙 ----------
+        def pg_bt(self):
+            wrap, box = PAGE(); self.bt_big = G.Label(label="…", xalign=0); self.bt_big.get_style_context().add_class("big")
+            self.bt_sub = G.Label(label="", xalign=0); self.bt_sub.get_style_context().add_class("dim"); self.bt_sub.set_line_wrap(True)
+            bs = BOX(0, 10); self.bt_pb = B("开启蓝牙", lambda *_: self.bt_toggle(), "go"); bs.pack_start(self.bt_pb, True, True, 0)
+            bs.pack_start(B("扫描周边设备", lambda *_: self.bt_scan()), True, True, 0)
+            box.pack_start(CARD(self.bt_big, self.bt_sub, bs), False, False, 0)
+            self.bt_hint = G.Label(label="点设备名即可配对/连接；已配对设备在下面", xalign=0); self.bt_hint.get_style_context().add_class("dim")
+            box.pack_start(self.bt_hint, False, False, 0)
+            self.bt_list = G.ListBox(); self.bt_list.set_selection_mode(G.SelectionMode.NONE); self.bt_list.connect("row-activated", self.on_bt_row)
+            box.pack_start(self.bt_list, False, False, 0)
+            st = G.Label(label="已配对设备", xalign=0); st.get_style_context().add_class("big"); self.bt_pbox = BOX(1, 8)
+            box.pack_start(CARD(st, self.bt_pbox), False, False, 0)
+            self.bt_on = 0; self._bt_t = 0
+            return wrap
+
+        def bt_status(self):
+            o = R("thyme-bt status", 10)[1]
+            if "已开启" in o: self.bt_big.set_text("蓝牙已开启"); self.bt_on = 1
+            elif "已关闭" in o: self.bt_big.set_text("蓝牙已关闭"); self.bt_on = 0
+            else: self.bt_big.set_text("蓝牙不可用"); self.bt_on = 0
+            ls = o.strip().splitlines(); self.bt_sub.set_text("  ".join(ls[:2]) if ls else "")
+            self.bt_pb.set_label("关闭蓝牙" if self.bt_on else "开启蓝牙")
+
+        def bt_toggle(self):
+            self.bt_hint.set_text("处理中…")
+            act = "off" if self.bt_on else "on"
+            def w():
+                R("thyme-bt " + act, 30); GLib.idle_add(self.bt_after, None)
+            T.Thread(target=w, daemon=True).start()
+
+        def bt_after(self, _x):
+            self.bt_status(); self._bt_t = time.time(); self.fill_bpaired(); return False
+
+        def bt_scan(self):
+            if not getattr(self, "bt_on", 0): self.bt_hint.set_text("请先开启蓝牙"); return
+            self.bt_hint.set_text("扫描中…（约 8 秒）")
+            for c in self.bt_list.get_children(): self.bt_list.remove(c)
+            T.Thread(target=lambda: GLib.idle_add(self.fill_bt, R("thyme-bt scan 8", 28)[1]), daemon=True).start()
+
+        def fill_bt(self, out):
+            n = 0
+            for ln in out.splitlines():
+                f = ln.split("\t")
+                if len(f) < 2 or not re.fullmatch(r"[0-9A-Fa-f:]{17}", f[0]): continue
+                r = G.ListBoxRow(); hb = BOX(0, 12); hb.set_border_width(12)
+                lb = G.Label(label="%s\n%s" % (f[1], f[0]), xalign=0); lb.get_style_context().add_class("big")
+                hb.pack_start(lb, True, True, 0); r.add(hb); r.mac = f[0]; r.nm = f[1]; self.bt_list.add(r); n += 1
+            self.bt_list.show_all(); self.bt_hint.set_text("找到 %d 台设备，点一下配对连接" % n if n else "没扫到设备（确认目标设备已打开蓝牙并可被发现）")
+            return False
+
+        def on_bt_row(self, _lb, row):
+            mac, nm = getattr(row, "mac", None), getattr(row, "nm", "?")
+            if not mac: return
+            self.bt_hint.set_text("正在配对连接 %s…（可能需要对方确认）" % nm)
+            def w():
+                o = R("thyme-bt pair %s" % mac, 70)[1]; GLib.idle_add(self.bt_after, None)
+                GLib.idle_add(lambda: (self.bt_hint.set_text(" ".join(o.strip().split())[:90] if o.strip() else ""), False)[1])
+            T.Thread(target=w, daemon=True).start()
+
+        def fill_bpaired(self):
+            for c in self.bt_pbox.get_children(): self.bt_pbox.remove(c)
+            if not getattr(self, "bt_on", 0):
+                l = G.Label(label="蓝牙开启后显示已配对设备", xalign=0); l.get_style_context().add_class("dim"); self.bt_pbox.pack_start(l, False, False, 0); self.bt_pbox.show_all(); return
+            rows = [l for l in R("bluetoothctl devices Paired", 6)[1].splitlines() if l.startswith("Device ")]
+            if not rows:
+                l = G.Label(label="还没有配对过设备", xalign=0); l.get_style_context().add_class("dim"); self.bt_pbox.pack_start(l, False, False, 0)
+            for l in rows:
+                m = re.match(r"Device\s+([0-9A-F:]{17})\s*(.*)", l); mac, nm = m.group(1), m.group(2).strip() or m.group(1)
+                con = "Connected: yes" in R("bluetoothctl info %s" % mac, 6)[1]
+                hb = BOX(0, 10); hb.pack_start(G.Label(label="%s%s" % (nm, "（已连接）" if con else ""), xalign=0), True, True, 0)
+                hb.pack_start(B("断开" if con else "连接", lambda _b, m=mac, c=con: (R("thyme-bt " + ("disconnect" if c else "connect") + " " + m, 30), self.fill_bpaired()), None if con else "go", 120), False, False, 0)
+                hb.pack_start(B("忘记", lambda _b, m=mac: (R("thyme-bt forget " + m), self.fill_bpaired()), "warn", 120), False, False, 0)
+                self.bt_pbox.pack_start(hb, False, False, 0)
+            self.bt_pbox.show_all()
+        # ---------- 输入法 ----------
+        def pg_ime(self):
+            wrap, box = PAGE()
+            self.ime_big = G.Label(label="", xalign=0); self.ime_big.get_style_context().add_class("big")
+            self.ime_sub = G.Label(label="", xalign=0); self.ime_sub.get_style_context().add_class("dim")
+            tb = B("中 / 英", lambda *_: (R("fcitx5-remote -t"), self.load_state()), "go"); tb.set_size_request(-1, 170)
+            g = GRID([B("切到拼音", lambda *_: self.ime_cmd("pinyin")), B("切到英文", lambda *_: self.ime_cmd("english")),
+                      B("关闭输入法", lambda *_: self.ime_cmd("off")), B("重载配置", lambda *_: self.ime_cmd("reload"))])
+            box.pack_start(CARD(self.ime_big, self.ime_sub, tb, g), False, False, 0)
+            tip = G.Label(label="键盘弹出的情况下，面板上的「中/英」图标与这里的按钮效果相同；输入中文时先点「切到拼音」，只想打英文时点「切到英文」或按一下中/英。", xalign=0)
+            tip.set_line_wrap(True); tip.get_style_context().add_class("dim"); box.pack_start(CARD(tip), False, False, 0)
+            return wrap
+        def ime_cmd(self, w):
+            c, o = R({"pinyin": "fcitx5-remote -o; fcitx5-remote -s pinyin", "english": "fcitx5-remote -c", "off": "fcitx5-remote -c", "reload": "fcitx5-remote -r"}[w], 10)
+            self.load_state()
+            if c: self.toast("输入法命令失败：%s" % o.strip()[:80])
+
+        # ---------- 系统 ----------
+        def pg_system(self):
+            wrap, box = PAGE(); self.sys_lab = {}; rows = []
+            for k, t in (("bat", "电量"), ("up", "运行时长"), ("ip", "Wi-Fi 地址"), ("disk", "存储"), ("cpu", "负载 / 容器"), ("ker", "内核")):
+                lv = G.Label(label="…", xalign=1); lv.get_style_context().add_class("val"); self.sys_lab[k] = lv; rows.append(ROW(t, lv))
+            box.pack_start(CARD(*rows), False, False, 0)
+            self.sleep_val = VAL(); self.sc_sleep = HSC(30, 600, 30, 180)
+            h = BOX(0, 10); h.pack_start(B("保存并重启守护", lambda *_: self.save_sleep()), True, True, 0); h.pack_start(B("立即息屏测试", lambda *_: self.blank()), True, True, 0)
+            box.pack_start(CARD(ROW("息屏超时", self.sleep_val, "只关背光和 DPMS，内存与 CPU 不停"), self.sc_sleep, h), False, False, 0)
+            at = G.Label(label="应用", xalign=0); at.get_style_context().add_class("big")
+            ag = GRID([B("文件", lambda *_: self.launch("thyme-files")), B("终端", lambda *_: self.launch("xfce4-terminal --disable-server")),
+                       B("键盘", lambda *_: self.kbd(2)), B("浏览器", lambda *_: self.launch("netsurf-gtk"))])
+            box.pack_start(CARD(at, ag), False, False, 0)
+            dt = G.Label(label="桌面会话", xalign=0); dt.get_style_context().add_class("big")
+            box.pack_start(CARD(dt, B("重启桌面（保留容器与网络）", lambda *_: self.restart_desktop(), "warn")), False, False, 0)
+            return wrap
+        def save_sleep(self):
+            s = int(self.sc_sleep.get_value()); wr("/etc/thyme-screen.conf", "TIMEOUT=%d\nBLANK_BRIGHTNESS=0\n" % s)
+            K(gp("screen-guard")); time.sleep(1); sp(["/usr/local/bin/screen-guard"], "/var/log/thyme-screen.log")
+            self.toast("息屏超时设为 %d 秒，守护已重启" % s); self.load_state()
+        def blank(self):
+            R("xset dpms force off; sleep 3; xset dpms force on"); self.toast("已做一次息屏/唤醒")
+        def launch(self, cmd): S.Popen(cmd, shell=True, env=dict(os.environ, DISPLAY=":0"))
+        def restart_desktop(self):
+            d = G.MessageDialog(transient_for=self, modal=True, text="重启桌面会话？\n容器、SSH、WiFi 不会受影响。", buttons=G.ButtonsType.OK_CANCEL)
+            r = d.run(); d.destroy()
+            if r == G.ResponseType.OK: R("nohup /usr/local/bin/desktop restart >/tmp/desktop-restart.log 2>&1 &"); GLib.timeout_add_seconds(8, lambda: (self.close(), False)[1])
+        def kbd(self, mode):
+            on = bool(cp("onboard"))
+            if mode == 2 or mode == 1 and not on: R("/usr/local/bin/kbd-toggle")
+            elif mode == 0 and on: R("/usr/local/bin/kbd-toggle")
+        def toast(self, msg):
+            if hasattr(self, "net_hint"): self.net_hint.set_text(msg)
+            print(msg)
+
+        # ---------- 状态刷新 ----------
+        def load_state(self):
+            self._ld = 1; self.sc_bl.set_value(blcur()); self._ld = 0
+            self.bl_val.set_text("%d / %d" % (blcur(), self.bl_max))
+            o = R("xrandr|grep -A1 'DSI-1 connected'|tail -1", 8)[1]
+            cur = "90Hz" if "90.00*" in o else ("60Hz" if "60.00*" in o else "?")
+            self.rr_val.set_text(cur)
+            for b, hz in ((self.b90, "90"), (self.b60, "60")):
+                c = b.get_style_context(); (c.add_class if cur.startswith(hz) else c.remove_class)("sel")
+            self.ori_val.set_text({"normal": "正常竖屏", "left": "左转 90°", "right": "右转 90°", "inverted": "倒置 180°"}.get(rd("/etc/thyme-orient") or "normal", rd("/etc/thyme-orient")))
+            lv = rd("/etc/thyme-scale") or "1"; self.scale_val.set_text({"0": "小", "1": "标准", "2": "大", "3": "超大"}.get(lv, lv))
+            self.wifi_ssid.set_text(wifi_summary()[0]); self.wifi_sub.set_text(wifi_summary()[1])
+            a, b = ime_state(); self.ime_big.set_text(a); self.ime_sub.set_text(b)
+            cap = batt()[0]; self.sys_lab["bat"].set_text(("%d%%" % cap) if cap is not None else "?"); self.sys_lab["up"].set_text(uptime_text())
+            self.sys_lab["ip"].set_text(ip_text()); self.sys_lab["disk"].set_text(disk_text()); self.sys_lab["ker"].set_text(os.uname().release)
+            m = re.search(r"TIMEOUT=(\d+)", rd("/etc/thyme-screen.conf")); s = int(m.group(1)) if m else 180
+            self.sc_sleep.set_value(s); self.sleep_val.set_text("%d 秒" % s)
+            self.bt_status()
+        def tick(self):
+            idx = self.nb.get_current_page()
+            if idx == 1:
+                self.fill_saved(); a, b = wifi_summary(); self.wifi_ssid.set_text(a); self.wifi_sub.set_text(b)
+            a, b = ime_state(); self.ime_big.set_text(a); self.ime_sub.set_text(b)
+            if idx == 3:
+                cap = batt()[0]; self.sys_lab["bat"].set_text(("%d%%" % cap) if cap is not None else "?")
+                self.sys_lab["disk"].set_text(disk_text()); self.sys_lab["cpu"].set_text(containers_text())
+            if idx == 4:
+                self.bt_status()
+                if time.time() - self._bt_t > 8: self._bt_t = time.time(); self.fill_bpaired()
+            return True
+
+    f = open("/run/thyme-settings.lock", "w")
+    try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        R("wmctrl -a 设置 2>/dev/null || xdotool search --class thyme-settings windowactivate 2>/dev/null", 3); print("设置已在运行"); return
+    w = S(); w.show_all(); G.main()
+
+# ---------------- 全部设置（XFCE 设置对话框入口） ----------------
+ALLSET = [("外观", "主题、图标、字体", "xfce4-appearance-settings"), ("显示", "分辨率、刷新率", "env GDK_DPI_SCALE=0.54 xfce4-display-settings"),
+          ("键盘", "快捷键、布局", "xfce4-keyboard-settings"), ("鼠标 / 触摸板", "指针、双击、触控", "xfce4-mouse-settings"),
+          ("窗口管理器", "主题、窗口按钮", "env GDK_DPI_SCALE=0.69 xfwm4-settings"), ("窗口管理器微调", "焦点、标题栏、动画", "env GDK_DPI_SCALE=0.61 xfwm4-tweaks-settings"),
+          ("电源管理", "屏幕与电源行为", "thyme-powercfg"), ("通知", "通知样式与行为", "env GDK_DPI_SCALE=0.45 xfce4-notifyd-config"),
+          ("会话和启动", "自动启动应用", "env GDK_DPI_SCALE=0.72 xfce4-session-settings"), ("辅助功能", "可访问性", "xfce4-accessibility-settings"),
+          ("终端", "终端首选项", "env GDK_DPI_SCALE=0.52 xfce4-terminal --preferences")]
+def cmd_allsettings(a=None):
+    import gi
+    gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
+    from gi.repository import Gtk as G, Gdk
+    CSS = b"""* { font-family: "DejaVu Sans"; font-size: 26px; } label { background-color: transparent; }
+window, scrolledwindow, viewport { background-color: #0f141b; } .header { background-color: #141b24; padding: 14px 20px; }
+.title { font-size: 46px; font-weight: bold; color: #e8f1fa; }
+button { min-height: 150px; border-radius: 18px; background-image: none; background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849; padding: 14px 18px; margin: 6px; }
+button:hover { background-color: #24313f; } button.close { background-color: #3a2028; border-color: #5a2a33; color: #ffd6de; min-height: 110px; }
+.name { font-size: 34px; font-weight: bold; color: #ffffff; } .desc { font-size: 22px; color: #8fa2b3; }"""
+    def on_item(btn, cmd):
+        try: S.Popen(shlex.split(cmd), env=dict(os.environ, DISPLAY=":0", HOME="/root", LANG="zh_CN.UTF-8", LANGUAGE="zh_CN:zh", LC_ALL="zh_CN.UTF-8"), stdin=S.DEVNULL, stdout=S.DEVNULL, stderr=S.DEVNULL, start_new_session=True)
+        except Exception as e: print("launch failed %s: %s" % (cmd, e), flush=True)
+    w = G.Window(); w.set_decorated(False); wx, wy, ww, wh = kb_wa(); w.set_default_size(min(1052, ww - 8), min(1480, wh - 8)); w.move(wx + 4, wy + 4); w.set_title("全部设置"); w.set_keep_above(True)
+    pr = G.CssProvider(); pr.load_from_data(CSS); G.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), pr, G.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    root = G.Box(orientation=G.Orientation.VERTICAL, spacing=0); w.add(root)
+    hd = G.Box(orientation=G.Orientation.HORIZONTAL, spacing=10); hd.get_style_context().add_class("header")
+    t = G.Label(label="全部设置", xalign=0); t.get_style_context().add_class("title"); hd.pack_start(t, True, True, 0)
+    cl = G.Button(label="✕"); cl.get_style_context().add_class("close"); cl.set_size_request(110, 110); cl.connect("clicked", lambda *_: w.close())
+    hd.pack_start(cl, False, False, 0); root.pack_start(hd, False, False, 0)
+    sc = G.ScrolledWindow(); sc.set_policy(G.PolicyType.NEVER, G.PolicyType.AUTOMATIC)
+    g = G.Grid(row_spacing=0, column_spacing=0); g.set_column_homogeneous(True)
+    for i, (nm, ds, cmd) in enumerate(ALLSET):
+        btn = G.Button(); bx = G.Box(orientation=G.Orientation.VERTICAL, spacing=6); bx.set_halign(G.Align.CENTER); bx.set_valign(G.Align.CENTER)
+        n = G.Label(label=nm); n.get_style_context().add_class("name"); d = G.Label(label=ds); d.get_style_context().add_class("desc")
+        bx.pack_start(n, False, False, 0); bx.pack_start(d, False, False, 0); btn.add(bx); btn.connect("clicked", lambda _b, c=cmd: on_item(_b, c)); g.attach(btn, i % 2, i // 2, 1, 1)
+    sc.add(g); root.pack_start(sc, True, True, 0); w.show_all(); G.main()
+# ---------------- 电源管理（中文原生页面） ----------------
+def cmd_powercfg(a=None):
+    import gi
+    gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
+    from gi.repository import Gtk as G, Gdk, GLib
+    senv()
+    CSS = b"""
+* { font-family: "DejaVu Sans"; font-size: 30px; }
+window, scrolledwindow, viewport, .page, box { background-color: #0f141b; }
+.header { background-color: #141b24; padding: 16px 20px; }
+.title { font-size: 48px; font-weight: bold; color: #e8f1fa; }
+button { min-height: 120px; border-radius: 18px; background-image: none; background-color: #1b2531; color: #e6eef7; border: 1px solid #2b3849; padding: 14px 20px; }
+button:hover { background-color: #24313f; }
+button.sel { background-color: #2f7fd0; border-color: #4f9de8; color: #ffffff; }
+button.warn { background-color: #3a2028; border-color: #5a2a33; color: #ffd6de; }
+button.go { background-color: #1f5c3a; border-color: #2c7a4e; color: #d6ffe6; }
+card { background-color: #151d27; border-radius: 20px; padding: 18px; }
+label.dim { color: #8fa2b3; font-size: 24px; }
+label.big { font-size: 40px; color: #ffffff; }
+label.val { color: #7fd1ff; font-size: 30px; }
+"""
+    def BOX(v=1, s=10): return G.Box(orientation=G.Orientation.VERTICAL if v else G.Orientation.HORIZONTAL, spacing=s)
+    def CARD(*ch):
+        b = BOX(); b.get_style_context().add_class("card")
+        for c in ch: b.pack_start(c, False, False, 0)
+        return b
+    def HSC(lo, hi, step, val):
+        s = G.Scale.new_with_range(G.Orientation.HORIZONTAL, lo, hi, step); s.set_value(val); s.set_draw_value(False); s.set_size_request(-1, 110); return s
+    def LAB(t="", cls="dim"):
+        l = G.Label(label=t, xalign=0); l.get_style_context().add_class(cls); return l
+    def BTN(t, cb, cls=None):
+        b = G.Button(label=t)
+        if cls: b.get_style_context().add_class(cls)
+        b.connect("clicked", lambda *_: cb()); return b
+    def PAGE():
+        sc = G.ScrolledWindow(); sc.set_policy(G.PolicyType.NEVER, G.PolicyType.AUTOMATIC)
+        b = BOX(1, 14); b.get_style_context().add_class("page"); sc.add(b); return sc, b
+
+    class PC(G.Window):
+        def __init__(self):
+            super().__init__(); self._ld = 0; self.set_decorated(False); self.set_title("电源管理")
+            wx, wy, ww, wh = kb_wa(); self.set_default_size(min(1052, ww - 8), min(2060, wh - 8)); self.move(wx + 4, wy + 4)
+            pr = G.CssProvider(); pr.load_from_data(CSS); G.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), pr, G.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            root = BOX(1, 0); self.add(root)
+            hd = BOX(0, 10); hd.get_style_context().add_class("header")
+            t = G.Label(label="电源管理", xalign=0); t.get_style_context().add_class("title"); hd.pack_start(t, True, True, 0)
+            hd.pack_start(BTN("✕", self.close, "warn"), False, False, 0); root.pack_start(hd, False, False, 0)
+            sc, box = PAGE(); root.pack_start(sc, True, True, 0)
+            # 屏幕亮度
+            self.bl_max = blmax() or 2047
+            self.bl_val = LAB("", "val"); self.sc_bl = HSC(0, self.bl_max, 1, blcur()); self.sc_bl.connect("value-changed", self.on_bl)
+            q = BOX(0, 10)
+            for p in (25, 50, 100): q.pack_start(BTN("%d%%" % p, lambda pp=p: self.sc_bl.set_value(self.bl_max * pp // 100)), True, True, 0)
+            box.pack_start(CARD(LAB("屏幕亮度", "big"), self.bl_val, self.sc_bl, q), False, False, 0)
+            # 自动息屏
+            m = re.search(r"TIMEOUT=(\d+)", rd("/etc/thyme-screen.conf")); s = int(m.group(1)) if m else 180
+            self.sc_to = HSC(30, 600, 30, s); self.to_val = LAB("%d 秒" % s, "val"); self.sc_to.connect("value-changed", self.on_to)
+            h = BOX(0, 10); h.pack_start(BTN("保存息屏超时", self.save_to, "go"), True, True, 0); h.pack_start(BTN("立即息屏", self.blank), True, True, 0)
+            box.pack_start(CARD(LAB("自动息屏", "big"), LAB("无操作超过该时间自动熄灭屏幕；后台任务不受影响"), self.to_val, self.sc_to, h), False, False, 0)
+            # 性能与省电
+            self.ps_l = LAB("…", "big"); self.ps_s = LAB("", "dim")
+            g = BOX(0, 10)
+            for t2, act in (("自动", "auto"), ("锁定 1 核", "1"), ("锁定 4 核", "4"), ("锁定 8 核", "8")): g.pack_start(BTN(t2, lambda aa=act: self.ps_set(aa)), True, True, 0)
+            box.pack_start(CARD(LAB("性能与省电", "big"), self.ps_l, self.ps_s, g), False, False, 0)
+            # 电源操作
+            ops = BOX(1, 10)
+            r1 = BOX(0, 10); r1.pack_start(BTN("重启桌面", lambda: self.power_op("desktop", "重启桌面会话？\n容器、SSH、WiFi 不受影响。"), "warn"), True, True, 0)
+            r1.pack_start(BTN("重启手机", lambda: self.power_op("reboot", "确定重启手机？"), "warn"), True, True, 0)
+            r2 = BOX(0, 10); r2.pack_start(BTN("关机", lambda: self.power_op("poweroff", "确定关机？"), "warn"), True, True, 0)
+            r2.pack_start(BTN("重启到 Fastboot", lambda: self.power_op("fastboot", "确定重启到 Fastboot？"), "warn"), True, True, 0)
+            ops.pack_start(r1, False, False, 0); ops.pack_start(r2, False, False, 0)
+            box.pack_start(CARD(LAB("电源操作", "big"), ops), False, False, 0)
+            self.load_state(); GLib.timeout_add_seconds(4, self.tick); self.connect("destroy", G.main_quit)
+
+        def load_state(self):
+            self._ld = 1; v = blcur(); self.sc_bl.set_value(v); self.bl_val.set_text("%d / %d" % (v, self.bl_max)); self._ld = 0
+            self.ps_refresh()
+
+        def on_bl(self, s):
+            if self._ld: return
+            v = int(s.get_value()); self.bl_val.set_text("%d / %d" % (v, self.bl_max)); blw(v)
+
+        def on_to(self, s):
+            if self._ld: return
+            self.to_val.set_text("%d 秒" % (max(30, int(s.get_value()) // 30 * 30)))
+
+        def save_to(self):
+            v = max(30, int(self.sc_to.get_value()) // 30 * 30); wr("/etc/thyme-screen.conf", "TIMEOUT=%d\nBLANK_BRIGHTNESS=0\n" % v)
+            K(gp("screen-guard")); time.sleep(1); sp(["/usr/local/bin/screen-guard"], "/var/log/thyme-screen.log")
+            self.to_val.set_text("%d 秒（已保存）" % v)
+
+        def blank(self):
+            T.Thread(target=lambda: R("xset dpms force off; sleep 3; xset dpms force on"), daemon=True).start()
+
+        def ps_refresh(self):
+            ls = R("thyme-powersave status", 6)[1].strip().splitlines()
+            cores = "?"; scr = ""
+            for l in ls:
+                if "在线核心" in l: cores = l.split(":", 1)[-1].split("（")[0].strip()
+                if "屏幕" in l: scr = l.split(":", 1)[-1].strip()
+            md = rd("/run/thyme-powersave.mode").strip()
+            self.ps_l.set_text("在线核心 %s" % cores)
+            self.ps_s.set_text(("手动锁定 %s 核" % md if md.isdigit() else "自动模式：按负载增减核心") + ("  ·  屏幕" + scr if scr else ""))
+
+        def ps_set(self, a):
+            R("thyme-powersave " + ("auto" if a == "auto" else ("set " + a)), 10); self.ps_refresh()
+
+        def power_op(self, act, msg):
+            d = G.MessageDialog(transient_for=self, modal=True, text=msg, buttons=G.ButtonsType.OK_CANCEL)
+            r = d.run(); d.destroy()
+            if r != G.ResponseType.OK: return
+            if act == "desktop":
+                R("nohup /usr/local/bin/desktop restart >/tmp/desktop-restart.log 2>&1 &"); GLib.timeout_add_seconds(8, lambda: (self.close(), False)[1])
+            else:
+                sp(["/usr/local/bin/thyme-power", act], "/tmp/thyme-power.out")
+
+        def tick(self):
+            self.ps_refresh()
+            return True
+
+    w = PC(); w.show_all(); G.main()
+# ---------------- 文件管理器 ----------------
+def cmd_files(a=None):
+    pc = "/root/.config/pcmanfm/default/pcmanfm.conf"; lc = "/root/.config/libfm/libfm.conf"
+    os.makedirs("/root/.config/pcmanfm/default", exist_ok=True)
+    if not os.path.exists(pc):
+        wr(pc, "[config]\nsingle_click=1\nbm_open_method=0\n[ui]\nview_mode=icon\nside_pane_mode=hidden;places\nsplitter_pos=260\n"
+               "show_hidden=0\npathbar_mode_buttons=0\nshow_statusbar=1\ntoolbar=newtab;navigation;home;\n")
+    os.makedirs("/root/.config/libfm", exist_ok=True)
+    if os.path.exists(lc):
+        for k, v in (("single_click", 1), ("big_icon_size", 96), ("small_icon_size", 64), ("pane_icon_size", 64)):
+            R("sed -i -E 's/^%s=.*/%s=%s/' %s" % (k, k, v, lc))
+    else:
+        wr(lc, "[config]\nsingle_click=1\n[ui]\nbig_icon_size=96\nsmall_icon_size=64\npane_icon_size=64\nthumbnail_size=128\n")
+    if not cp("pcmanfm"): sp(["pcmanfm", "--no-desktop", "/root"], "/tmp/pcman.log")
+    for _ in range(20):
+        time.sleep(0.25)
+        o = R("xdotool search --onlyvisible --class Pcmanfm 2>/dev/null", 4)[1].strip()
+        if o:
+            w = o.splitlines()[-1].strip(); R("wmctrl -ir %s -b add,maximized_vert,maximized_horz" % w); R("xdotool windowactivate %s" % w); break
+
+# ---------------- 图形任务管理器 ----------------
+def cmd_taskman(a=None):
+    K(gp("xfce4-taskmanager")); time.sleep(1); sp(["xfce4-taskmanager"], "/tmp/taskman.log")
+    for _ in range(12):
+        time.sleep(0.5)
+        o = R("xdotool search --class xfce4-taskmanager 2>/dev/null", 4)[1].strip() or R("xdotool search --name 'Task Manager' 2>/dev/null", 4)[1].strip()
+        if o:
+            w = o.splitlines()[-1].strip(); R("xdotool windowsize %s 1020 1560" % w); R("xdotool windowmove %s 30 300" % w); R("xdotool windowactivate %s" % w); break
+
+# ---------------- 系统信息 ----------------
+def cmd_sysinfo(a=None):
+    prev = "/run/thyme-cpu-prev"
+    f = [int(x) for x in open("/proc/stat").readline().split()[1:8]]; busy, total = sum(f[:3]), sum(f); p = 0
+    try:
+        d = dict(x.split("=") for x in rd(prev).split()); db, dt = busy - int(d["PB"]), total - int(d["PT"]); p = db * 100 // dt if dt > 0 else 0
+    except Exception: pass
+    wr(prev, "PB=%d\nPT=%d\n" % (busy, total))
+    m = open("/proc/meminfo").read(); mt = int(re.search(r"MemTotal:\s+(\d+)", m).group(1)); ma = int(re.search(r"MemAvailable:\s+(\d+)", m).group(1))
+    t = tc(); bat, st = batt(); up = int(float(open("/proc/uptime").read().split()[0]))
+    print("内核    %s   架构 %s" % (os.uname().release, R("dpkg --print-architecture")[1]))
+    print("运行    %d 天 %d 小时   负载 %s   %d 个进程" % (up // 86400, up % 86400 // 3600, " ".join(open("/proc/loadavg").read().split()[:3]), len([d for d in os.listdir("/proc") if d.isdigit()])))
+    print("CPU     %s%%   内存 %d / %d MB (%d%%)" % (p, (mt - ma) // 1024, mt // 1024, (mt - ma) * 100 // mt))
+    print("温度    %s C   电池 %s%% %s" % (t if t is not None else 0, "?" if bat is None else bat, st or "未知"))
+    print("磁盘    %s\n" % R("df -h /|awk 'NR==2{print $3\" / \"$2\"  (\"$5\")\"}'")[1])
+    print("占用最高的进程（按 RSS 排序）：")
+    out = R("ps -eo pid,pcpu,rss,comm --sort=-rss 2>/dev/null|head -11")[1].splitlines()
+    if out:
+        print("%7s %6s %9s  %s" % ("PID", "%CPU", "RSS(KB)", "命令"))
+        for l in out[1:]:
+            q = l.split()
+            if len(q) >= 4: print("%7s %6s %9s  %s" % (q[0], q[1], q[2], q[3]))
+    print("\n提示：图形进程管理器 = 面板「进程」按钮（xfce4-taskmanager），可结束进程")
+
+# ---------------- 硬件自检 ----------------
+def cmd_hw(a=None):
+    def ln(tag, m): print("  [%s] %s" % (tag, m))
+    print("========= thyme 硬件支持自检 =========\n内核 %s  设备 thyme / SM8250 (小米 10S)\n" % os.uname().release)
+    print("--- 音频 ---")
+    try: cards = open("/proc/asound/cards").read()
+    except OSError: cards = ""
+    if len(re.findall(r"^\s*\d+", cards, re.M)) <= 1 and "loopback" in cards.lower(): ln("不可用", "只有 Loopback 声卡（无可用 codec/machine driver）")
+    elif cards.strip(): ln("可用", "声卡：" + " ".join(cards.split()))
+    else: ln("不可用", "没有 /proc/asound/cards")
+    print("\n--- 振动 ---")
+    if os.access("/root/vib", os.X_OK): ln("可用", "用户态工具 /root/vib（AW8697 RTP）")
+    elif glob.glob("/sys/class/timed_output/*"): ln("可用", "存在 timed_output 振动器：%s" % " ".join(os.listdir("/sys/class/timed_output")))
+    elif glob.glob("/sys/class/input/*/device/ff*"): ln("可用", "输入设备带力反馈(ff)")
+    else: ln("不可用", "没有振动器节点，也没有 /root/vib")
+    print("\n--- 传感器 ---")
+    acc = [rd(d + "/name") for d in glob.glob("/sys/bus/iio/devices/*") if rd(d + "/name") and "adc" not in rd(d + "/name")]
+    if acc: ln("可用", "有传感器 IIO 设备：" + " ".join(acc))
+    else: ln("不可用", "只有 PMIC 的 ADC（%d 个），没有加速度/光线/磁力计" % len(glob.glob("/sys/bus/iio/devices/*")))
+    print("\n--- 摄像头 ---")
+    sens = [os.path.basename(os.path.realpath(d)) for d in glob.glob("/sys/bus/i2c/devices/*/driver") if any(k in os.path.basename(os.path.realpath(d)) for k in ("s5khmx", "s5k3t2", "ov13b10"))]
+    cams = [rd(v + "/name") for v in glob.glob("/sys/class/video4linux/*") if rd(v + "/name") and not rd(v + "/name").startswith("qcom-iris-")]
+    if sens: ln("部分", "sensor 驱动已绑定: %s；但 camss/VFE 起流失败，当前无拍照能力" % " ".join(sens))
+    elif cams: ln("部分", "存在视频设备: %s（非 iris），未验证能否出图" % " ".join(cams))
+    else: ln("不可用", "没有摄像头（/dev/video0,1 是 Qualcomm Venus 视频编解码器）\n       替代方案：插 USB 摄像头（UVC 免驱）")
+    print("\n--- 移动网络 ---")
+    ln("可用" if (glob.glob("/sys/class/wwan/*") or os.path.exists("/dev/wwan0")) else "不可用", "有 WWAN 设备" if (glob.glob("/sys/class/wwan/*") or os.path.exists("/dev/wwan0")) else "无 WWAN 设备（modem 固件卡在 SCM/TZ -22）")
+    print("\n--- 其他已有 ---")
+    ln("可用", "输入设备：" + (" ".join(x for x in (rd(d + "/device/name") for d in sorted(glob.glob("/sys/class/input/event*"))) if x) or "无"))
+    ln("可用", "背光 /sys/class/backlight/%s" % (os.path.basename(bld()) or "?"))
+    bat = batt()[0]; t = tc()
+    if bat is not None: ln("可用", "电池 %d%%  温度 %sC" % (bat, t if t is not None else "?"))
+    else: ln("不可用", "没有可用的电池 power_supply 节点"); ln("可用", "温度 %sC" % (t if t is not None else "?"))
+    ln("可用", "WiFi %s" % (R(r"iw dev wlan0 link 2>/dev/null|sed -n 's/\tSSID: //p'|head -1")[1] or "未连接"))
+    ln("可用", "视频硬件编解码 qcom-iris（可用于 H.264 硬解播放）")
+    print("\n提示：音频/相机/传感器/蜂窝都需要内核设备树与驱动层工作。")
+
+# ---------------- 常驻名单 ----------------
+def cmd_resident(a):
+    CF = "/etc/thyme-resident.conf"
+    def load(): return [l.strip() for l in rd(CF).splitlines() if l.strip() and not l.strip().startswith("#")]
+    def kept(b, k): return any(fnmatch.fnmatchcase(b, p) for p in k)
+    cmd = a[0] if a else ""
+    if cmd == "list":
+        k = load(); print("%-7s %-3s %s" % ("PID", "常驻", "进程")); rows = []
+        for pid, c in procs():
+            if not c: continue
+            try:
+                if "DISPLAY=:0" not in open("/proc/%d/environ" % pid, "rb").read().decode("utf-8", "ignore").split("\0"): continue
+            except OSError: continue
+            rows.append((pid, c.split()[0].rsplit("/", 1)[-1], c))
+        for pid, b, c in sorted(rows): print("%-7d %-3s %s" % (pid, "*" if kept(b, k) else " ", c))
+        print("\n常驻名单（%s）：\n%s\n提示：thyme-resident add 名字 → 熄屏后不被清理" % (CF, "\n".join(k) or "  （空）"))
+    elif cmd == "add":
+        if len(a) < 2: print("用法: thyme-resident add 名字"); return 1
+        k = load()
+        for n in a[1:]:
+            if not kept(n, k): open(CF, "a").write(n + "\n"); k.append(n)
+            print("已加入常驻: %s" % n)
+    elif cmd == "del":
+        if len(a) < 2: print("用法: thyme-resident del 名字"); return 1
+        for n in a[1:]:
+            k = [x for x in load() if x != n]; wr(CF, "\n".join(k) + ("\n" if k else "")); print("已移出常驻: %s" % n)
+    elif cmd == "clear": wr(CF, ""); print("已清空常驻名单")
+    elif cmd == "dry": cmd_prune(["--dry"])
+    else: print("用法: thyme-resident list|add 名字|del 名字|clear|dry")
+
+# ---------------- 代理开关 ----------------
+def cmd_proxy(a):
+    act = a[0] if a else ""; P, SOCKS = "http://192.168.1.4:9999", "socks5h://192.168.1.4:9999"
+    PF, APT = "/etc/profile.d/thyme-proxy.sh", "/etc/apt/apt.conf.d/99thyme-proxy"
+    if act == "on":
+        wr(PF, "# thyme-proxy managed env - egress via PC sing-box node\nexport http_proxy=%s\nexport https_proxy=%s\nexport HTTP_PROXY=%s\nexport HTTPS_PROXY=%s\n"
+               "export all_proxy=%s\nexport ALL_PROXY=%s\nexport no_proxy=localhost,127.0.0.1,192.168.1.0/24,::1\nexport NO_PROXY=localhost,127.0.0.1,192.168.1.0/24,::1\n" % (P, P, P, P, SOCKS, SOCKS))
+        os.chmod(PF, 0o644); wr(APT, 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' % (P, P)); os.chmod(APT, 0o644); print("thyme-proxy: ON -> %s" % P)
+    elif act == "off":
+        for f in (PF, APT):
+            try: os.unlink(f)
+            except OSError: pass
+        print("thyme-proxy: OFF")
+    elif act == "status": print(("thyme-proxy: ON (%s)" % P) if os.path.exists(PF) else "thyme-proxy: OFF")
+    else: print("usage: thyme-proxy on|off|status"); return 1
+
+# ---------------- WiFi（wpa_cli 封装） ----------------
+WIFI_HELP = ("用法: wifi <命令>\n  status|st  当前连接状态\n  list|scan  扫描周边，按信号从强到弱\n  connect <SSID> [密码] [--open]\n  disconnect|down  断开当前连接\n"
+             "  saved  已保存网络(number/id)\n  forget <number>  删除已保存网络\n  ip  重新套用静态地址 192.168.1.91/24 + 默认路由 + DNS\n  reload  重启 wpa_supplicant\n  raw <args...>  透传 wpa_cli")
+def cmd_wifi(a):
+    IF, CLI, CTL = "wlan0", "/usr/sbin/wpa_cli", "/run/wpa_supplicant"
+    def cli(*args):
+        try:
+            q = S.run([CLI, "-i", IF] + list(args), capture_output=True, text=True, timeout=15); return (q.stdout or "") + (q.stderr or "")
+        except Exception as e: return str(e)
+    def ready(): return wf(lambda: os.path.exists(CTL + "/" + IF), 20, 0.5)
+    def apply_ip():
+        R("ip addr replace 192.168.1.91/24 dev %s 2>/dev/null; ip route replace default via 192.168.1.1 dev %s 2>/dev/null" % (IF, IF))
+        wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+        print("IPv4: %s  GW: 192.168.1.1" % R("ip -4 -br addr show %s|awk '{print $3}'" % IF)[1])
+    def wait_link():
+        for _ in range(30):
+            o = R("iw dev %s link" % IF, 4)[1]
+            if o.startswith("Connected"): print("已连接: %s" % (re.search(r"SSID: (.*)", o) or [0, ""])[1]); return 1
+            time.sleep(1)
+        print("连接超时（30s）"); return 0
+    cmd = a[0] if a else ""; rest = a[1:]
+    if cmd in ("status", "st"):
+        if not ready(): print("wpa_supplicant 控制接口未就绪"); return 1
+        print(cli("status")); print("--- 链路:\n" + "\n".join(R("iw dev %s link" % IF, 4)[1].splitlines()[:6]))
+    elif cmd in ("list", "scan"):
+        if not ready(): print("控制接口未就绪"); return 1
+        cli("scan"); time.sleep(5); rows = []
+        for l in cli("scan_results").splitlines()[1:]:
+            f = l.split("\t")
+            if len(f) >= 5 and f[4].strip():
+                try: rows.append((int(f[2]), f[4], f[3], f[0]))
+                except ValueError: pass
+        for dbm, ssid, sig, bssid in sorted(rows, key=lambda r: -r[0])[:20]: print("%-32s %6d dBm  sig=%s  %s" % (ssid, dbm, sig, bssid))
+    elif cmd in ("connect", "c"):
+        if not rest: print(WIFI_HELP); return 1
+        ssid, pw = rest[0], (rest[1] if len(rest) > 1 else "")
+        if not ready(): print("控制接口未就绪"); return 1
+        nid = cli("add_network").strip().splitlines()[-1].strip(); print("network id = %s" % nid)
+        cli("set_network", nid, "ssid", '"%s"' % ssid)
+        cli("set_network", nid, *(("key_mgmt", "NONE") if pw in ("--open", "") else ("psk", '"%s"' % pw)))
+        cli("enable_network", nid); cli("select_network", nid); cli("save_config")
+        if wait_link(): apply_ip()
+    elif cmd in ("disconnect", "down"):
+        if ready(): cli("disconnect")
+    elif cmd == "saved":
+        if ready(): print(cli("list_networks"))
+    elif cmd == "forget":
+        if not rest: print(WIFI_HELP); return 1
+        if ready(): cli("remove_network", rest[0]); cli("save_config")
+    elif cmd == "ip": apply_ip()
+    elif cmd == "reload":
+        R("pkill -x wpa_supplicant"); time.sleep(1); os.makedirs(CTL, exist_ok=True)
+        R("wpa_supplicant -B -i %s -D nl80211 -c /etc/wpa_supplicant/wpa.conf -f /tmp/wpa.log" % IF)
+        if wait_link(): apply_ip()
+    elif cmd == "raw":
+        if rest: S.run([CLI, "-i", IF] + rest)
+    else: print(WIFI_HELP)
+
+# ---------------- 电池信息 ----------------
+def cmd_battery(a):
+    def card():
+        cand = sorted(glob.glob("/sys/class/power_supply/*"))
+        d = next((x for x in cand if os.path.exists(x + "/capacity") and re.search(r"battery|BAT|bms", os.path.basename(x), re.I)), None) \
+            or next((x for x in cand if os.path.exists(x + "/capacity")), "")
+        if not d: return "电池: 未找到 power_supply 节点"
+        cap, st = rd(d + "/capacity"), rd(d + "/status"); o = ["电量: %s%%   状态: %s" % (cap, st or "未知") if cap else "电量: 未知"]
+        for f, lab, div, u in (("voltage_now", "电压", 1000, "mV"), ("current_now", "电流", 1000, "mA"), ("temp", "温度", 10, "C")):
+            v = rd(d + "/" + f)
+            if re.fullmatch(r"-?\d+", v): o.append("%s: %d %s" % (lab, int(v) // div, u))
+        o.append("节点: %s (%s)" % (os.path.basename(d), d)); return "\n".join(o)
+    info = card()
+    if a and a[0] == "-t": print(info); return
+    if os.environ.get("DISPLAY") and shutil.which("zenity"):
+        os.makedirs("/tmp/runtime-root", exist_ok=True)
+        try: os.chmod("/tmp/runtime-root", 0o700)
+        except OSError: pass
+        env = dict(os.environ, XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR") or "/tmp/runtime-root", GTK_A11Y="none")
+        if S.run(["zenity", "--info", "--title=电池", "--width=520", "--text=" + info], env=env, capture_output=True).returncode: print(info)
+    else: print(info)
+
+# ---------------- 浏览器启动包装 ----------------
+def cmd_epiphany(a):
+    env = dict(os.environ); env.setdefault("DISPLAY", ":0"); env.setdefault("HOME", "/root")
+    if not env.get("DBUS_SESSION_BUS_ADDRESS"):
+        for p in cp("fcitx5"):
+            try: e = open("/proc/%d/environ" % p, "rb").read().decode("utf-8", "ignore")
+            except OSError: continue
+            for kv in e.split("\0"):
+                if kv.startswith("DBUS_SESSION_BUS_ADDRESS="): env["DBUS_SESSION_BUS_ADDRESS"] = kv.split("=", 1)[1]; break
+            if env.get("DBUS_SESSION_BUS_ADDRESS"): break
+    env["WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS"] = "1"; env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"): env.setdefault(k, "http://192.168.1.4:9999")
+    os.execve("/usr/bin/epiphany", ["/usr/bin/epiphany"] + list(a), env)
+
+# ---------------- 输入法 / 键盘快捷切换 ----------------
+def cmd_ime_toggle(a=None):
+    senv(); R("/usr/bin/fcitx5-remote -t")
+    st = R("/usr/bin/fcitx5-remote")[1].strip().splitlines(); v = st[-1].strip() if st else ""
+    print({"2": "中文", "1": "英文"}.get(v, "输入法关闭"))
+def cmd_kbd_toggle(a=None): return cmd_kbd(["toggle"])
+
+# ---------------- 蓝牙（BlueZ / bluetoothctl 封装） ----------------
+BTD = "/usr/libexec/bluetooth/bluetoothd"
+def bt_ensure():
+    if not os.path.exists("/run/dbus/system_bus_socket"):
+        os.makedirs("/run/dbus", exist_ok=True); sp(["dbus-daemon", "--system", "--fork"], "/tmp/dbus-system.log"); time.sleep(0.6)
+    if os.path.exists("/run/dbus/system_bus_socket") and not cp("bluetoothd"):
+        sp([BTD], "/tmp/bluetoothd.log"); time.sleep(1.5)
+    return os.path.exists("/run/dbus/system_bus_socket") and bool(cp("bluetoothd"))
+def btctl(*a, **kw):
+    return R("bluetoothctl " + " ".join(shlex.quote(x) for x in a), kw.get("t", 12))[1]
+def bt_show():
+    o = btctl("show", t=8); g = lambda p: (re.search(p, o, re.M) or [0, ""])[1].strip()
+    return {"present": "Controller" in o, "powered": "Powered: yes" in o, "disc": "Discoverable: yes" in o, "pair": "Pairable: yes" in o,
+            "addr": g(r"Controller\s+([0-9A-F:]{17})"), "alias": g(r"^\s*Alias:\s*(.+)$"), "name": g(r"^\s*Name:\s*(.+)$")}
+def bt_paired():
+    out = btctl("devices", "Paired", t=8); r = []
+    for ln in out.splitlines():
+        m = re.match(r"Device\s+([0-9A-F:]{17})\s*(.*)", ln.strip())
+        if not m: continue
+        info = btctl("info", m.group(1), t=6)
+        r.append((m.group(1), m.group(2).strip() or m.group(1), "Connected: yes" in info))
+    return r
+def bt_scan(sec=8):
+    out = btctl("--timeout", str(sec), "scan", "on", t=sec + 12); names = {}
+    for ln in out.splitlines():
+        m = re.search(r"Device\s+([0-9A-F:]{17})\s+(\S.*)$", ln)
+        if not m: continue
+        mac, nm = m.group(1), m.group(2).strip()
+        if not nm or nm.replace("-", ":") == mac: continue
+        if ln.strip().startswith("[DEL]"): continue
+        names[mac] = nm
+    return sorted(names.items(), key=lambda kv: kv[1].lower())
+def cmd_bt(a):
+    cmd = a[0] if a else "status"
+    if cmd in ("status", "st"):
+        if not bt_ensure(): print("蓝牙服务未运行"); return 1
+        s = bt_show()
+        if not s["present"]: print("未找到蓝牙控制器（hci0）"); return 1
+        print("蓝牙: %s  (%s, 名称 %s)" % ("已开启" if s["powered"] else "已关闭", s["addr"], s["alias"] or s["name"]))
+        print("可发现: %s  可配对: %s" % ("是" if s["disc"] else "否", "是" if s["pair"] else "否"))
+        ps = bt_paired(); print("已配对: %d 台" % len(ps))
+        for mac, nm, con in ps: print("  %s  %s%s" % (mac, nm, "（已连接）" if con else ""))
+    elif cmd == "on":
+        if not bt_ensure(): print("蓝牙服务未运行"); return 1
+        o = btctl("power", "on", t=25); btctl("pairable", "on", t=8); s = bt_show()
+        print("蓝牙已开启 (%s, 名称 %s)" % (s["addr"], s["alias"]) if s["powered"] else "开启失败: %s" % o.strip()[:100])
+    elif cmd == "off": bt_ensure(); btctl("power", "off", t=10); print("蓝牙已关闭")
+    elif cmd == "scan":
+        if not btctl("show", t=6).count("Powered: yes"): print("蓝牙未开启"); return 1
+        for mac, nm in bt_scan(int(a[1]) if len(a) > 1 and a[1].isdigit() else 8): print("%s\t%s" % (mac, nm))
+    elif cmd == "paired":
+        for mac, nm, con in bt_paired(): print("%s\t%s%s" % (mac, nm, "（已连接）" if con else ""))
+    elif cmd == "pair" and len(a) > 1 and re.fullmatch(r"[0-9A-Fa-f:]{17}", a[1]):
+        btctl("pair", a[1], t=25); btctl("trust", a[1], t=8); r = btctl("connect", a[1], t=25)
+        print("已连接 %s" % a[1] if "Connection successful" in r else "连接失败: %s" % r.strip().splitlines()[-1][:80])
+    elif cmd == "connect" and len(a) > 1: r = btctl("connect", a[1], t=25); print("已连接" if "Connection successful" in r else r.strip()[:100])
+    elif cmd == "disconnect" and len(a) > 1: btctl("disconnect", a[1], t=10); print("已断开")
+    elif cmd == "forget" and len(a) > 1: btctl("remove", a[1], t=10); print("已忘记 %s" % a[1])
+    elif cmd == "discoverable": btctl("discoverable", a[1] if len(a) > 1 else "on", t=8); print("可发现: %s" % (a[1] if len(a) > 1 else "on"))
+    elif cmd == "alias" and len(a) > 1: btctl("system-alias", " ".join(a[1:]), t=8); print("名称已改为 %s" % " ".join(a[1:]))
+    elif cmd == "raw": print(btctl(*(a[1:] or ["show"]), t=15))
+    else: print("用法: thyme-bt status|on|off|scan [秒]|paired|pair <MAC>|connect <MAC>|disconnect <MAC>|forget <MAC>|discoverable on|off|alias <名字>|raw ...")
+
+# ---------------- 分派 ----------------
+SUB = {"boot": cmd_boot, "svc": cmd_svc, "desktop": cmd_desktop, "session": cmd_session, "welcome": cmd_welcome, "guard": cmd_guard,
+       "screen": cmd_screen, "prune": cmd_prune, "powersave": cmd_powersave, "power": cmd_power, "powerkey": cmd_powerkey,
+       "powermenu": cmd_powermenu, "cast": cmd_cast, "cast-super": cmd_cast_super, "toast": cmd_toast, "orient": cmd_orient,
+       "scale": cmd_scale, "kbd": cmd_kbd, "kbd-watch": lambda a: kb_watch(), "settings": cmd_settings, "allsettings": cmd_allsettings,
+       "files": cmd_files, "taskman": cmd_taskman, "sysinfo": cmd_sysinfo, "hw": cmd_hw, "resident": cmd_resident,
+       "proxy": cmd_proxy, "wifi": cmd_wifi, "battery": cmd_battery, "ime-toggle": cmd_ime_toggle, "kbd-toggle": cmd_kbd_toggle,
+       "epiphany": cmd_epiphany, "winfit": cmd_winfit, "bt": cmd_bt, "powercfg": cmd_powercfg}
+ALIASES = {"thyme-settings": cmd_settings, "thyme-cast": cmd_cast, "thyme-cast-super": cmd_cast_super, "thyme-allsettings": cmd_allsettings,
+           "thyme-files": cmd_files, "thyme-taskman": cmd_taskman, "thyme-orient": cmd_orient, "thyme-scale": cmd_scale, "thyme-kbd": cmd_kbd,
+           "thyme-powerkey": cmd_powerkey, "thyme-powersave": cmd_powersave, "thyme-svc": cmd_svc, "thyme-screen": cmd_screen,
+           "thyme-power": cmd_power, "thyme-powermenu": cmd_powermenu, "thyme-proxy": cmd_proxy, "thyme-resident": cmd_resident,
+           "thyme-sysinfo": cmd_sysinfo, "thyme-hw": cmd_hw, "thyme-battery": cmd_battery, "thyme-toast": cmd_toast, "thyme-boot.sh": cmd_boot,
+           "desktop": cmd_desktop, "desktop-session": cmd_session, "desktop-welcome": cmd_welcome, "screen-guard": cmd_guard,
+           "ime-toggle": cmd_ime_toggle, "kbd-toggle": cmd_kbd_toggle, "wifi": cmd_wifi, "thyme-prune": cmd_prune,
+           "epiphany": cmd_epiphany, "epiphany-browser": cmd_epiphany, "thyme-winfit": cmd_winfit, "thyme-bt": cmd_bt, "bt": cmd_bt, "thyme-powercfg": cmd_powercfg}
+def main():
+    name = os.path.basename(sys.argv[0]); a = sys.argv[1:]; fn = ALIASES.get(name)
+    if fn is None and name == "thyme":
+        if not a or a[0] in ("-h", "--help", "help"):
+            print("thyme —— 单文件多调用。用法: thyme <子命令>，或 /usr/local/bin 下的命令名（thyme-* / desktop / wifi …）\n子命令: " + " ".join(sorted(SUB)))
+            return 0
+        fn = SUB.get(a[0]); a = a[1:]
+    if fn is None: print("thyme: 未知命令 %s" % name); return 1
+    r = fn(a); return r if isinstance(r, int) else 0
+if __name__ == "__main__": sys.exit(main())

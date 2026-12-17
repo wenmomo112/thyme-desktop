@@ -396,3 +396,15 @@ SM8250 手机移植的社区分支 **[gitlab.com/sm8250-mainline/linux](https://
 - **面板图标"消失"真因**：`desktop-session` 没设 `HOME`，面板读的是 `/.config`。已补 `export HOME=/root`。
 - **浏览器**：补 `epiphany-browser`（这套根原本一个浏览器都没有）。
 - **相机**：驱动齐全且 bind 正常，但 `VIDIOC_STREAMON` 返回 `-1 (Broken pipe)`，相机时钟全为 0 —— 卡在 camss/VFE 与 DT，详见 `docs/GAPS.md`。
+
+## Sunshine + Moonlight 串流（2026-12-17）
+
+旧 x11vnc/noVNC 链路保留为兜底；新增 Sunshine + Moonlight 低延迟串流方案。当前软编下推荐竖屏 `540x1170@30fps`，连接前自动切换原生方向并锁定 8 核，退出后恢复日常横屏。
+
+- 部署/参数/限制：[`docs/SUNSHINE-MOONLIGHT.md`](docs/SUNSHINE-MOONLIGHT.md)
+- 手机端：`scripts/sunshine-start`、`scripts/thyme-sunshine-orient`
+- Windows 端：`scripts/thyme-sunshine-connect.bat` / `.ps1`、`scripts/thyme-sunshine-restore-landscape.bat`
+- 合并版主程序：`scripts/thyme`（由 `scripts/thyme-consolidated/a.py`～`d.py` 拼接）
+- 完整工作日志：[`worklog/thyme-worklog-2026-12-14.md`](worklog/thyme-worklog-2026-12-14.md)
+
+> 日志中的密码、邮箱等个人信息已在发布副本中脱敏；设备实际凭据保存在本地凭据库。

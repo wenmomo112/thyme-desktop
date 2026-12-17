@@ -1,0 +1,41 @@
+#!/bin/sh
+# Sunshine/Moonlight 串流前后的屏幕方向、触摸矩阵和性能策略切换。
+FLAG=/run/thyme-sunshine-prev-orient
+
+case "$1" in
+  in)
+    PREV=$(cat /etc/thyme-orient 2>/dev/null)
+    case "$PREV" in normal|left|right|inverted) ;; *) PREV=left ;; esac
+    [ -s "$FLAG" ] || printf '%s\n' "$PREV" > "$FLAG"
+
+    /usr/local/bin/thyme-powersave set 8 >/dev/null 2>&1 || true
+    touch /run/thyme-cast-active
+
+    export DISPLAY=:0
+    export XAUTHORITY=/root/.Xauthority
+    exec /usr/local/bin/thyme orient normal
+    ;;
+
+  out)
+    PREV=$(cat "$FLAG" 2>/dev/null)
+    rm -f "$FLAG"
+    case "$PREV" in normal|left|right|inverted) ;; *) PREV=left ;; esac
+
+    if ! pgrep -x x11vnc >/dev/null 2>&1; then
+      rm -f /run/thyme-cast-active
+    fi
+
+    # 守护存活时 auto 会在下一秒生效；未运行时 start 会重新拉起并写入 auto。
+    /usr/local/bin/thyme-powersave auto >/dev/null 2>&1 || true
+    /usr/local/bin/thyme-powersave start >/dev/null 2>&1 || true
+
+    export DISPLAY=:0
+    export XAUTHORITY=/root/.Xauthority
+    exec /usr/local/bin/thyme orient "$PREV"
+    ;;
+
+  *)
+    echo "usage: thyme-sunshine-orient in|out" >&2
+    exit 2
+    ;;
+esac
