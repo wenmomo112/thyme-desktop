@@ -1,0 +1,174 @@
+#!/bin/sh
+# thyme-net: wlan0 DHCP-first network setup with static fallback.
+# Config: /etc/thyme-net.conf
+set -u
+
+CONF=/etc/thyme-net.conf
+IF=wlan0
+MODE=dhcp
+STATIC_CIDR=192.168.1.91/24
+GATEWAY=192.168.1.1
+DNS1=192.168.1.1
+DNS2=8.8.8.8
+DHCP_TIMEOUT=25
+KEEP_FALLBACK=0
+
+[ -r "$CONF" ] && . "$CONF"
+
+PIDFILE=/run/thyme-udhcpc-$IF.pid
+LEASE=/run/thyme-dhcp-$IF.env
+HOOK=/usr/local/share/thyme-udhcpc.script
+LOG=/var/log/thyme-net.log
+
+log() {
+    mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null || true
+}
+
+prefix_from_mask() {
+    python3 - "$1" "$2" <<'PY'
+import ipaddress, sys
+try:
+    print(ipaddress.IPv4Network((sys.argv[1], sys.argv[2]), strict=False).prefixlen)
+except Exception:
+    print(24)
+PY
+}
+
+write_static_dns() {
+    {
+        [ -n "$DNS1" ] && echo "nameserver $DNS1"
+        [ -n "$DNS2" ] && echo "nameserver $DNS2"
+    } > /etc/resolv.conf
+}
+
+wait_wifi_link() {
+    i=0
+    while [ "$i" -lt 30 ]; do
+        if [ -r "/sys/class/net/$IF/carrier" ] && [ "$(cat /sys/class/net/$IF/carrier 2>/dev/null)" = "1" ]; then
+            return 0
+        fi
+        if iw dev "$IF" link 2>/dev/null | grep -q '^Connected'; then
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+dhcp_running() {
+    [ -f "$PIDFILE" ] || return 1
+    pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+dhcp_stop() {
+    if [ -f "$PIDFILE" ]; then
+        pid=$(cat "$PIDFILE" 2>/dev/null || true)
+        [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+        rm -f "$PIDFILE"
+    fi
+    pkill -f "udhcpc.*-i[ =]$IF" 2>/dev/null || true
+}
+
+static_apply() {
+    log "apply static $STATIC_CIDR gw $GATEWAY"
+    ip link set "$IF" up 2>/dev/null || true
+    ip addr replace "$STATIC_CIDR" dev "$IF" 2>/dev/null || true
+    ip route replace default via "$GATEWAY" dev "$IF" 2>/dev/null || true
+    write_static_dns
+    rm -f "$LEASE"
+}
+
+dhcp_start() {
+    if dhcp_running; then
+        log "udhcpc already running pid=$(cat "$PIDFILE")"
+        return 0
+    fi
+    [ -x /usr/sbin/udhcpc ] || { log "udhcpc missing"; return 1; }
+    [ -x "$HOOK" ] || { log "dhcp hook missing: $HOOK"; return 1; }
+    rm -f "$LEASE"
+    log "starting udhcpc on $IF"
+    # -b: background if no immediate lease; -t/-T: bounded retries before backgrounding.
+    /usr/sbin/udhcpc -i "$IF" -b -t 8 -T 2 -A 5 \
+        -p "$PIDFILE" -s "$HOOK" >> "$LOG" 2>&1
+    return 0
+}
+
+wait_lease() {
+    i=0
+    while [ "$i" -lt "$DHCP_TIMEOUT" ]; do
+        if [ -s "$LEASE" ]; then
+            # Give the hook a moment to finish route/DNS updates.
+            sleep 1
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+up() {
+    ip link set "$IF" up 2>/dev/null || true
+    wait_wifi_link || log "wifi link not confirmed; continuing IP setup anyway"
+
+    if [ "$MODE" = "static" ]; then
+        static_apply
+        return 0
+    fi
+
+    dhcp_start || { static_apply; return 1; }
+    if wait_lease; then
+        log "dhcp lease obtained"
+        return 0
+    fi
+
+    log "dhcp timeout after ${DHCP_TIMEOUT}s; applying static fallback"
+    static_apply
+    return 1
+}
+
+status() {
+    echo "MODE=$MODE IF=$IF"
+    echo "STATIC_CIDR=$STATIC_CIDR GATEWAY=$GATEWAY"
+    if [ -s "$LEASE" ]; then
+        echo '-- lease --'
+        sed 's/^/  /' "$LEASE"
+    else
+        echo 'LEASE=none'
+    fi
+    if dhcp_running; then echo "UDHCPC=running pid=$(cat "$PIDFILE")"; else echo 'UDHCPC=stopped'; fi
+    echo '-- addr --'
+    ip -4 -br addr show "$IF" 2>/dev/null || true
+    echo '-- route --'
+    ip route show default dev "$IF" 2>/dev/null || true
+}
+
+case "${1:-status}" in
+    up|start)
+        up
+        ;;
+    dhcp)
+        sed -i 's/^MODE=.*/MODE=dhcp/' "$CONF" 2>/dev/null || echo "MODE=dhcp" > "$CONF"
+        MODE=dhcp
+        up
+        ;;
+    static)
+        sed -i 's/^MODE=.*/MODE=static/' "$CONF" 2>/dev/null || echo "MODE=static" > "$CONF"
+        MODE=static
+        dhcp_stop
+        static_apply
+        ;;
+    stop-dhcp)
+        dhcp_stop
+        ;;
+    status|st)
+        status
+        ;;
+    *)
+        echo "usage: thyme-net up|dhcp|static|stop-dhcp|status"
+        exit 2
+        ;;
+esac

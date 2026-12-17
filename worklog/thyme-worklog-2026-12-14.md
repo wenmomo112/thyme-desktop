@@ -215,7 +215,7 @@
 - 判断：这套根里从未部署过，需确认项目来源后重装。
 
 ## 8. 发布到 GitHub
-- 账号 `wenmomo112`（邮箱 `***@qq.com`）；**云主机上 `gh` 已登录该账号**，工作副本 `/home/user/Doubao/chats/38460002624894210/thyme-desktop`，直接 `git push origin main`。
+- 账号 `wenmomo112`（邮箱 `614122614@qq.com`）；**云主机上 `gh` 已登录该账号**，工作副本 `/home/user/Doubao/chats/38460002624894210/thyme-desktop`，直接 `git push origin main`。
 - 推送 `a36e891..bdeae04` → https://github.com/wenmomo112/thyme-desktop
 - 改动：`scripts/screen-guard`（`cast_busy()`）、`scripts/thyme-powerkey`（状态机）、新增 `scripts/thyme-powermenu`、`scripts/desktop`/`desktop-session`（`export HOME=/root`）、`docs/POWER-AND-SCREEN.md`（第 8/9 节）、`docs/xfce-and-cast.md`、`docs/GAPS.md`、`README.md`。
 
@@ -354,3 +354,12 @@
 - Sunshine Web 旧密码曾写入日志并进入 Git 历史，已轮换。
 - 合并版 thyme 部署 MD5：`82d4ab10d3f459b938a9bd5bde201112`；`thyme-cast` 与 `thyme-cast-super` 均为指向 `thyme` 的符号链接。
 - Git 历史使用正则替换 `root:<密码>` 等泄露字面量后强推；GitHub 远端历史缓存/fork 无法由本地强推立即消除，因此密码轮换是必要措施。
+
+## 补记 14：DHCP 网络改造（2026-12-18）
+- 手机原网络为写死的 `192.168.1.91/24`、网关 `192.168.1.1`，无 DHCP 客户端；已安装 `udhcpc`，新增 `/usr/local/bin/thyme-net`、`/usr/local/share/thyme-udhcpc.script` 和 `/etc/thyme-net.conf`。
+- `thyme-net` 采用 DHCP 优先、25 秒超时回退静态地址；DHCP 回调写入 `/run/thyme-dhcp-wlan0.env`、路由和 DNS，日志持久化到 `/var/log/thyme-net.log`。
+- 迁移期间 `KEEP_FALLBACK=1`，拿到 DHCP 租约后保留旧 `192.168.1.91/24` 作为 secondary，避免切换时 SSH 失联。实测 DHCP 地址为 `192.168.1.11`，`.11` 与 `.91` 均可 SSH，HTTP 外网访问返回 200。
+- 合并版 thyme 的开机网络钩子、`thyme-svc` 断线重连和 `wifi connect/reload/ip` 均改为调用 `thyme-net up`；新增 `wifi dhcp`、`wifi static`。
+- 同步修复含引号/反斜杠 SSID 或 PSK 的 wpa_cli 转义，并校验 WPA 密码长度（8–63；64 位十六进制按原始 PSK 处理）。
+- 部署 MD5：`a9ace2fbc5b70eeff8daa513423ee538`；旧版备份 `/usr/local/bin/thyme.bak-dhcp`。
+- 待手动重启验收：确认 `/sbin/init → thyme boot` 路径下 DHCP、SSH、桌面和 Sunshine 自启正常；稳定后可将 `KEEP_FALLBACK` 改为 `0`。

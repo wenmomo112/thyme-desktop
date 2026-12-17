@@ -1,0 +1,20 @@
+# 统一文本文件为 LF，避免 CRLF 导致设备端 shell/Python/X11 配置解析异常。
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.deb binary
+*.apk binary
+*.img binary
+*.dtb binary
+*.zip binary
+*.gz binary
+*.xz binary
+*.bz2 binary

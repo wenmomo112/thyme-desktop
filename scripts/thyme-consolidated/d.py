@@ -136,7 +136,8 @@ def cmd_proxy(a):
 
 # ---------------- WiFi（wpa_cli 封装） ----------------
 WIFI_HELP = ("用法: wifi <命令>\n  status|st  当前连接状态\n  list|scan  扫描周边，按信号从强到弱\n  connect <SSID> [密码] [--open]\n  disconnect|down  断开当前连接\n"
-             "  saved  已保存网络(number/id)\n  forget <number>  删除已保存网络\n  ip  重新套用静态地址 192.168.1.91/24 + 默认路由 + DNS\n  reload  重启 wpa_supplicant\n  raw <args...>  透传 wpa_cli")
+             "  saved  已保存网络(number/id)\n  forget <number>  删除已保存网络\n  ip|up  重新执行网络配置（DHCP 优先，失败回退静态）\n"
+             "  dhcp  切换为 DHCP 并立即获取租约\n  static  切换为静态兜底地址\n  reload  重启 wpa_supplicant\n  raw <args...>  透传 wpa_cli")
 def cmd_wifi(a):
     IF, CLI, CTL = "wlan0", "/usr/sbin/wpa_cli", "/run/wpa_supplicant"
     def cli(*args):
@@ -144,10 +145,17 @@ def cmd_wifi(a):
             q = S.run([CLI, "-i", IF] + list(args), capture_output=True, text=True, timeout=15); return (q.stdout or "") + (q.stderr or "")
         except Exception as e: return str(e)
     def ready(): return wf(lambda: os.path.exists(CTL + "/" + IF), 20, 0.5)
+    def wpa_quote(s):
+        # wpa_cli 的 SSID/PSK 参数需要外层引号；先转义内部反斜杠和引号。
+        return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
     def apply_ip():
-        R("ip addr replace 192.168.1.91/24 dev %s 2>/dev/null; ip route replace default via 192.168.1.1 dev %s 2>/dev/null" % (IF, IF))
-        wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
-        print("IPv4: %s  GW: 192.168.1.1" % R("ip -4 -br addr show %s|awk '{print $3}'" % IF)[1])
+        if os.access("/usr/local/bin/thyme-net", os.X_OK):
+            R("/usr/local/bin/thyme-net up", 60)
+            print(R("/usr/local/bin/thyme-net status", 5)[1])
+        else:
+            R("ip addr replace 192.168.1.91/24 dev %s 2>/dev/null; ip route replace default via 192.168.1.1 dev %s 2>/dev/null" % (IF, IF))
+            wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+            print("IPv4: %s" % R("ip -4 -br addr show %s|awk '{print $3}'" % IF)[1])
     def wait_link():
         for _ in range(30):
             o = R("iw dev %s link" % IF, 4)[1]
@@ -158,6 +166,7 @@ def cmd_wifi(a):
     if cmd in ("status", "st"):
         if not ready(): print("wpa_supplicant 控制接口未就绪"); return 1
         print(cli("status")); print("--- 链路:\n" + "\n".join(R("iw dev %s link" % IF, 4)[1].splitlines()[:6]))
+        if os.access("/usr/local/bin/thyme-net", os.X_OK): print("--- 网络:\n" + R("/usr/local/bin/thyme-net status", 5)[1])
     elif cmd in ("list", "scan"):
         if not ready(): print("控制接口未就绪"); return 1
         cli("scan"); time.sleep(5); rows = []
@@ -170,10 +179,18 @@ def cmd_wifi(a):
     elif cmd in ("connect", "c"):
         if not rest: print(WIFI_HELP); return 1
         ssid, pw = rest[0], (rest[1] if len(rest) > 1 else "")
+        is_open = pw in ("--open", "")
+        if not is_open and not (8 <= len(pw) <= 63 or re.fullmatch(r"[0-9a-fA-F]{64}", pw)):
+            print("WPA 密码长度应为 8–63 个字符；64 位十六进制将按原始 PSK 处理。"); return 1
         if not ready(): print("控制接口未就绪"); return 1
         nid = cli("add_network").strip().splitlines()[-1].strip(); print("network id = %s" % nid)
-        cli("set_network", nid, "ssid", '"%s"' % ssid)
-        cli("set_network", nid, *(("key_mgmt", "NONE") if pw in ("--open", "") else ("psk", '"%s"' % pw)))
+        cli("set_network", nid, "ssid", wpa_quote(ssid))
+        if is_open:
+            cli("set_network", nid, "key_mgmt", "NONE")
+        else:
+            psk_value = pw if re.fullmatch(r"[0-9a-fA-F]{64}", pw) else wpa_quote(pw)
+            cli("set_network", nid, "key_mgmt", "WPA-PSK")
+            cli("set_network", nid, "psk", psk_value)
         cli("enable_network", nid); cli("select_network", nid); cli("save_config")
         if wait_link(): apply_ip()
     elif cmd in ("disconnect", "down"):
@@ -183,7 +200,13 @@ def cmd_wifi(a):
     elif cmd == "forget":
         if not rest: print(WIFI_HELP); return 1
         if ready(): cli("remove_network", rest[0]); cli("save_config")
-    elif cmd == "ip": apply_ip()
+    elif cmd in ("ip", "up"): apply_ip()
+    elif cmd == "dhcp":
+        if os.access("/usr/local/bin/thyme-net", os.X_OK): print(R("/usr/local/bin/thyme-net dhcp", 60)[1])
+        else: apply_ip()
+    elif cmd == "static":
+        if os.access("/usr/local/bin/thyme-net", os.X_OK): print(R("/usr/local/bin/thyme-net static", 15)[1])
+        else: apply_ip()
     elif cmd == "reload":
         R("pkill -x wpa_supplicant"); time.sleep(1); os.makedirs(CTL, exist_ok=True)
         R("wpa_supplicant -B -i %s -D nl80211 -c /etc/wpa_supplicant/wpa.conf -f /tmp/wpa.log" % IF)

@@ -1,0 +1,77 @@
+#!/bin/sh
+# BusyBox udhcpc callback for thyme-net.
+# Environment variables are supplied by udhcpc: ip, subnet, router, dns, ...
+set -u
+
+IF="${interface:-wlan0}"
+CONF=/etc/thyme-net.conf
+LEASE=/run/thyme-dhcp-$IF.env
+LOG=/var/log/thyme-net.log
+
+log() {
+    mkdir -p /var/log 2>/dev/null || true
+    echo "$(date '+%Y-%m-%d %H:%M:%S') dhcp-hook[$1] $ip $router $dns" >> "$LOG" 2>/dev/null || true
+}
+
+prefix_from_mask() {
+    python3 - "$ip" "$subnet" <<'PY'
+import ipaddress, sys
+try:
+    print(ipaddress.IPv4Network((sys.argv[1], sys.argv[2]), strict=False).prefixlen)
+except Exception:
+    print(24)
+PY
+}
+
+case "$1" in
+    deconfig)
+        # Do not flush addresses: keeping the management address avoids losing
+        # an active SSH session during a DHCP renewal/migration.
+        ip link set "$IF" up 2>/dev/null || true
+        ;;
+
+    bound|renew)
+        [ -n "${ip:-}" ] || exit 0
+        prefix=$(prefix_from_mask)
+
+        ip addr replace "$ip/$prefix" dev "$IF" 2>/dev/null || true
+
+        gw=""
+        if [ -n "${router:-}" ]; then
+            set -- $router
+            gw="$1"
+            ip route replace default via "$gw" dev "$IF" 2>/dev/null || true
+        fi
+
+        if [ -n "${dns:-}" ]; then
+            {
+                for d in $dns; do
+                    echo "nameserver $d"
+                done
+            } > /etc/resolv.conf
+        fi
+
+        {
+            echo "IP=$ip"
+            echo "PREFIX=$prefix"
+            echo "GATEWAY=$gw"
+            echo "DNS=\"${dns:-}\""
+            echo "OBTAINED=$(date +%s)"
+        } > "$LEASE"
+        chmod 0644 "$LEASE" 2>/dev/null || true
+
+        # Temporary migration safety alias. Disabled by default in config after
+        # the network has been verified.
+        if [ -r "$CONF" ]; then
+            # shellcheck disable=SC1090
+            . "$CONF"
+        fi
+        if [ "${KEEP_FALLBACK:-0}" = "1" ] && [ -n "${STATIC_CIDR:-}" ]; then
+            ip addr replace "$STATIC_CIDR" dev "$IF" 2>/dev/null || true
+        fi
+
+        log "$1"
+        ;;
+esac
+
+exit 0

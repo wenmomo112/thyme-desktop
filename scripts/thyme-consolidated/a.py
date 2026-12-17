@@ -87,6 +87,12 @@ def dip():
     return R("ip -4 -o addr show|awk '{print $4}'|cut -d/ -f1|grep -v '^127.0.0.1$'|head -1", 4)[1] or R("hostname -I|awk '{print $1}'", 3)[1]
 
 # ---------------- 开机钩子 ----------------
+def net_up():
+    if os.access("/usr/local/bin/thyme-net", os.X_OK):
+        return R("/usr/local/bin/thyme-net up", 60)
+    R("ip addr replace 192.168.1.91/24 dev wlan0;ip route replace default via 192.168.1.1 dev wlan0")
+    wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+
 def cmd_boot(a=None):
     # 开机 hook 由 /sbin/init 拉起，环境里没有 HOME（HOME=/），会让 dbus session 里的 xfconfd 把配置写到 /.config 而不是 /root/.config，
     # 结果桌面起来是出厂默认面板/英文/图标全变。这里强制补齐登录环境。
@@ -101,8 +107,7 @@ def cmd_boot(a=None):
         R("pkill -x wpa_supplicant"); time.sleep(1); os.makedirs("/run/wpa_supplicant", exist_ok=True)
         R("wpa_supplicant -B -i wlan0 -D nl80211 -c %s -f /tmp/wpa.log" % c)
         wf(lambda: R("iw dev wlan0 link", 3)[1].startswith("Connected"), 30)
-    R("ip addr replace 192.168.1.91/24 dev wlan0;ip route replace default via 192.168.1.1 dev wlan0")
-    wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+    net_up()
     R("mkdir -p /run/sshd")
     if not os.path.exists("/etc/ssh/ssh_host_ed25519_key"): R("ssh-keygen -A")
     R("pkill -x sshd"); time.sleep(1); R("/usr/sbin/sshd 2>/tmp/sshd.err")
@@ -136,8 +141,8 @@ def _ewifi():
     if R("iw dev wlan0 link", 4)[1].startswith("Connected"): return
     L(SVC, "wlan0 未连接，尝试重连"); R("ip link set wlan0 up"); os.makedirs("/run/wpa_supplicant", exist_ok=True)
     if not cp("wpa_supplicant"): R("wpa_supplicant -B -i wlan0 -D nl80211 -c /etc/wpa_supplicant/wpa.conf -f /tmp/wpa.log")
-    time.sleep(3); R("ip addr replace 192.168.1.91/24 dev wlan0;ip route replace default via 192.168.1.1 dev wlan0")
-    wr("/etc/resolv.conf", "nameserver 192.168.1.1\nnameserver 8.8.8.8\n")
+    wf(lambda: R("iw dev wlan0 link", 4)[1].startswith("Connected"), 20)
+    net_up()
 def _esshd():
     if cp("sshd"): return
     L(SVC, "sshd 不在，拉起"); R("mkdir -p /run/sshd")
