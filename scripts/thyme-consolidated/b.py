@@ -1,49 +1,74 @@
 # ---------------- 投屏（x11vnc + websockify + noVNC） ----------------
 CF = "/run/thyme-cast-active"; CPW = "/root/.thyme-cast.pass"; CPIN = "/root/.thyme-cast.pin"; CL = "/tmp/thyme-cast.log"; CSL = "/tmp/thyme-cast-super.log"
 def cast_conf():
-    if not os.path.exists("/etc/thyme-cast.conf"): wr("/etc/thyme-cast.conf", "# thyme 投屏配置\nPORT_RFB=5901\nPORT_WEB=6080\n")
-    c = {"PORT_RFB": "5901", "PORT_WEB": "6080", "VNC_WAIT": "5", "VNC_DEFER": "5", "VNC_SCALE": ""}
+    if not os.path.exists("/etc/thyme-cast.conf"):
+        wr("/etc/thyme-cast.conf", "# thyme 投屏配置\nENABLED=0\nPORT_RFB=5901\nPORT_WEB=6080\n# 仅监听 127.0.0.1；远程访问请走 SSH 本地端口转发\n")
+    c = {"ENABLED": "0", "PORT_RFB": "5901", "PORT_WEB": "6080", "VNC_WAIT": "5", "VNC_DEFER": "5", "VNC_SCALE": ""}
     for ln in rd("/etc/thyme-cast.conf").splitlines():
         ln = ln.strip()
         if ln and not ln.startswith("#") and "=" in ln: k, v = ln.split("=", 1); c[k.strip()] = v.strip()
     return c
 def cast_up(c):
-    return bool(gp("x11vnc -display :0 -rfbport %s" % c["PORT_RFB"])) and bool(gp("websockify.*%s.*127.0.0.1:%s" % (c["PORT_WEB"], c["PORT_RFB"])))
-def cast_url(c): return "http://%s:%s/vnc.html?autoconnect=1&resize=scale&quality=6&compression=2&reconnect=1&password=%s" % (dip(), c["PORT_WEB"], rd(CPIN).strip())
+    return bool(gp("x11vnc -display :0 -rfbport %s" % c["PORT_RFB"])) and bool(gp("websockify.*127[.]0[.]0[.]1:%s.*127[.]0[.]0[.]1:%s" % (c["PORT_WEB"], c["PORT_RFB"])))
+def cast_url(c):
+    # 不再把 VNC 口令放进 URL：URL/浏览器历史/代理日志都会泄露。
+    return "http://127.0.0.1:%s/vnc.html?autoconnect=1&resize=scale&quality=6&compression=2&reconnect=1" % c["PORT_WEB"]
+def cast_tunnel_hint(c):
+    return "ssh -L %s:127.0.0.1:%s root@<手机IP>" % (c["PORT_WEB"], c["PORT_WEB"])
+def cast_ensure_pin():
+    # 旧版 VNC 经典认证口令最多 8 个有效字符；用 secrets 替代可枚举的 6 位数字。
+    import secrets
+    pin = rd(CPIN).strip()
+    if len(pin) < 8 or pin.isdigit():
+        alphabet = "23456789abcdefghjkmnpqrstuvwxyz"
+        pin = "".join(secrets.choice(alphabet) for _ in range(8))
+        wr(CPIN, pin + "\n"); os.chmod(CPIN, 0o600)
+        R("x11vnc -storepasswd '%s' %s" % (pin, CPW)); os.chmod(CPW, 0o600)
+    return pin
 def cast_toast(title, body, secs=12):
     try:
         p = S.Popen(["/usr/local/bin/thyme-toast", str(secs)], stdin=S.PIPE, stdout=S.DEVNULL, stderr=S.DEVNULL, start_new_session=True)
         p.stdin.write((title + "\n" + body + "\n").encode("utf-8")); p.stdin.close()
     except Exception: pass
-def cast_start(c):
-    if not os.path.exists(CPW):
-        pin = "".join(random.choice("234789") for _ in range(6)); wr(CPIN, pin + "\n"); os.chmod(CPIN, 0o600)
-        R("x11vnc -storepasswd %s %s" % (pin, CPW)); os.chmod(CPW, 0o600)
+def cast_start(c, force=False):
+    if c.get("ENABLED", "0") != "1" and not force:
+        msg = "旧版 VNC/noVNC 投屏已禁用；请使用 Sunshine + Moonlight。确需临时开启：thyme-cast start --force，并通过 SSH 隧道访问。"
+        print(msg)
+        cast_toast("旧投屏已禁用", "推荐使用 Sunshine + Moonlight。\n如需 VNC 兜底，请在 SSH 中执行：\nthyme-cast start --force", 12)
+        return False
+    cast_ensure_pin()
     wr(CF, "")
     if not gp("thyme-cast-super"): sp(["/usr/local/bin/thyme-cast-super"], CSL); time.sleep(3)
-    ip, web, pin = dip(), c["PORT_WEB"], rd(CPIN)
-    print("投屏已开：%s" % cast_url(c)); print("6 位密码：%s" % pin)
-    cast_toast("投屏已开启", "电脑浏览器打开：\nhttp://%s:%s/vnc.html\n\n打开后输入密码：%s\n（用 thyme-cast url 给出的链接可免输密码直达）\n\n15 秒后自动消失，不影响投屏；再点一次“投”图标即关闭" % (ip, web, pin), 15)
+    web = c["PORT_WEB"]
+    print("投屏仅监听本机：%s" % cast_url(c))
+    print("远程电脑先建 SSH 隧道：%s" % cast_tunnel_hint(c))
+    print("VNC 口令不写入 URL；需要时在已登录的 SSH 中执行 thyme-cast pin。")
+    cast_toast("投屏已开启（仅本机）", "请通过 SSH 端口转发访问：\n%s\n\n口令不显示在通知和 URL 中。" % cast_tunnel_hint(c), 12)
+    return True
 def cast_stop(c):
     try: os.unlink(CF)
     except OSError: pass
-    K(gp("thyme-cast-super")); K(gp("websockify.*%s.*127.0.0.1:%s" % (c["PORT_WEB"], c["PORT_RFB"]))); K(gp("x11vnc -display :0 -rfbport %s" % c["PORT_RFB"]))
+    K(gp("thyme-cast-super")); K(gp("websockify.*127[.]0[.]0[.]1:%s.*127[.]0[.]0[.]1:%s" % (c["PORT_WEB"], c["PORT_RFB"]))); K(gp("x11vnc -display :0 -rfbport %s" % c["PORT_RFB"]))
     print("投屏已关闭"); cast_toast("投屏已关闭", "投屏服务已停止，已恢复息屏策略。", 6)
 def cmd_cast(a):
     c = cast_conf(); act = a[0] if a else ""
-    if act in ("start", "on"): cast_start(c)
+    force = "--force" in a
+    if act in ("start", "on"): cast_start(c, force=force)
     elif act in ("stop", "off"): cast_stop(c)
-    elif act == "restart": cast_stop(c); time.sleep(1); cast_start(c)
-    elif act == "toggle": (cast_stop if cast_up(c) else cast_start)(c)
+    elif act == "restart": cast_stop(c); time.sleep(1); cast_start(c, force=force)
+    elif act == "toggle":
+        if cast_up(c): cast_stop(c)
+        else: cast_start(c, force=force)
     elif act == "status":
         r, w = c["PORT_RFB"], c["PORT_WEB"]
-        if cast_up(c): print("投屏运行中：http://%s:%s/vnc.html   密码 %s" % (dip(), w, rd(CPIN)))
-        elif gp("websockify.*%s.*127.0.0.1:%s" % (w, r)): print("投屏异常：网页服务在、画面服务(x11vnc)不在 → 请再点一次“投”图标重启")
+        if cast_up(c): print("投屏运行中（仅 127.0.0.1）：%s" % cast_url(c))
+        elif gp("websockify.*%s.*127" % w): print("投屏异常：网页服务在、画面服务(x11vnc)不在 → 请再点一次“投”图标重启")
         elif gp("x11vnc -display :0 -rfbport %s" % r): print("投屏异常：画面服务在、网页服务(websockify)不在 → 请再点一次“投”图标重启")
-        else: print("投屏未运行（thyme-cast start 开启）")
+        else: print("投屏未运行（推荐 Sunshine；VNC 兜底需 thyme-cast start --force）")
     elif act == "pin": print(rd(CPIN))
     elif act == "url": print(cast_url(c))
-    else: print("用法: thyme-cast start|stop|toggle|status|pin|url"); return 1
+    elif act == "tunnel": print(cast_tunnel_hint(c))
+    else: print("用法: thyme-cast start [--force]|stop|toggle|status|pin|url|tunnel"); return 1
 def cmd_cast_super(a=None):
     c = cast_conf(); rfb, web = c["PORT_RFB"], c["PORT_WEB"]
     wt, df, sc = c.get("VNC_WAIT") or "5", c.get("VNC_DEFER") or "5", c.get("VNC_SCALE", "")
@@ -65,7 +90,7 @@ def cmd_cast_super(a=None):
             if sc: av += ["-scale", sc]
             vnc = sp(av, CL); L(CSL, "start x11vnc pid=%d wait=%s defer=%s scale=%s" % (vnc.pid, wt, df, sc or "1")); time.sleep(2); bad = 0
         if not wb or wb.poll() is not None:
-            wb = sp(["websockify", "--web", "/usr/share/novnc", web, "127.0.0.1:" + rfb], CL); L(CSL, "start websockify pid=%d" % wb.pid); time.sleep(1)
+            wb = sp(["websockify", "--web", "/usr/share/novnc", "127.0.0.1:" + web, "127.0.0.1:" + rfb], CL); L(CSL, "start websockify pid=%d" % wb.pid); time.sleep(1)
         tick += 1
         if tick % 5 == 0 and vnc and vnc.poll() is None:
             if vnc_probe(): bad = 0

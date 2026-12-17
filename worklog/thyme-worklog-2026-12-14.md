@@ -345,3 +345,12 @@
 - 访问信息：Sunshine Web/API `https://192.168.1.91:47990`，Basic Auth `root:******`；默认应用 `Desktop`。旧 x11vnc/noVNC（`6080`，密码 `******`）保留为兜底，面板“投”按钮暂未改接。
 - 未完成验收：真实鼠标/键盘/绝对坐标手感、Moonlight 异常崩溃后的手机侧看门狗恢复、串流声音（当前 PulseAudio 权限失败）、面板入口切换、GitHub 提交。稳定后建议把 Sunshine 日志级别从 `debug` 调回 `info`。
 - 本地产物：`build/thyme-sunshine-orient.sh`、`build/sunshine-start.sh`、`build/moonlight/`、`build/手机投屏-Sunshine.bat`、`thyme-sunshine-connect.ps1`，以及排障脚本 `build/tsun1.sh`～`build/tsun9.sh`。
+
+## 补记 13：安全收敛与 Git 历史清理（2026-12-18）
+- 旧 root 密码曾进入公开仓库历史，已视为泄露；设备当前密码与 `/sbin/init` 开机重置行均已轮换，新密码仅保存到离线凭据导出目录。
+- SSH 改为仅密钥：`PermitRootLogin prohibit-password`、`PasswordAuthentication no`、`KbdInteractiveAuthentication no`、`ChallengeResponseAuthentication no`；现有密钥新连接验证通过。
+- 旧 x11vnc/noVNC 改为仅监听 `127.0.0.1`，`/etc/thyme-cast.conf` 增加 `ENABLED=0`，桌面会话不再自动拉起；手动兜底使用 `thyme-cast start --force` + SSH 隧道。
+- 删除 URL 自动登录密码和旧 6 位数字 PIN 文件；重新启用时用 `secrets` 生成 8 位随机 VNC 口令（VNC 经典认证有效长度上限），口令只保存在 root-only 文件。
+- Sunshine Web 旧密码曾写入日志并进入 Git 历史，已轮换。
+- 合并版 thyme 部署 MD5：`82d4ab10d3f459b938a9bd5bde201112`；`thyme-cast` 与 `thyme-cast-super` 均为指向 `thyme` 的符号链接。
+- Git 历史使用正则替换 `root:<密码>` 等泄露字面量后强推；GitHub 远端历史缓存/fork 无法由本地强推立即消除，因此密码轮换是必要措施。
