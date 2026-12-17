@@ -1,0 +1,25 @@
+name: quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  shell-and-eol:
+    name: Shell syntax and LF checks
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Check runtime file line endings
+        run: scripts/ci/check-line-endings.sh --all
+
+      - name: Check shell scripts
+        run: scripts/ci/check-shell.sh --all

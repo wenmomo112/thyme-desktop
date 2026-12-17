@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# 安装：scripts/install-git-hooks.sh
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+echo "[thyme] 检查暂存文件行尾..."
+"$REPO_ROOT/scripts/ci/check-line-endings.sh" --staged
+
+echo "[thyme] 检查暂存 shell 脚本..."
+"$REPO_ROOT/scripts/ci/check-shell.sh" --staged

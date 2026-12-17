@@ -1,0 +1,5 @@
+# 先以 error 级别作为阻断门禁；warning/style 作为后续清理 backlog。
+severity=error
+
+# 仓库脚本大量 source 公共函数，CI 单文件检查时不跟踪外部路径。
+disable=SC1091

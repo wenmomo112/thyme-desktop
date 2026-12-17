@@ -363,3 +363,9 @@
 - 同步修复含引号/反斜杠 SSID 或 PSK 的 wpa_cli 转义，并校验 WPA 密码长度（8–63；64 位十六进制按原始 PSK 处理）。
 - 部署 MD5：`a9ace2fbc5b70eeff8daa513423ee538`；旧版备份 `/usr/local/bin/thyme.bak-dhcp`。
 - 待手动重启验收：确认 `/sbin/init → thyme boot` 路径下 DHCP、SSH、桌面和 Sunshine 自启正常；稳定后可将 `KEEP_FALLBACK` 改为 `0`。
+
+## 补记 15：CRLF/ShellCheck 防回归门禁（2026-12-18）
+- 新增 `scripts/ci/check-line-endings.sh` 与 `scripts/ci/check-shell.sh`：检查 shell/Python/systemd/网络/桌面/设备树等运行时文本是否含 CR，并对 83 个 shell 文件执行 `bash -n`；安装 ShellCheck 后按 `error` 级别阻断。
+- 新增 `.github/workflows/quality.yml`，push/PR 自动执行同样检查；新增 `scripts/githooks/pre-commit` 与 `scripts/install-git-hooks.sh`，本地提交前只检查暂存文件。
+- `.gitattributes` 改为 Linux 运行时文件强制 LF、Windows `.ps1/.bat/.cmd` 保留 CRLF；门禁实际发现并归一化了残留 CRLF 的 `scripts/xorg.conf`、`scripts/tint2rc`。
+- 已用临时 CRLF 文件和语法错误文件验证检查均返回非零；当前全量检查通过。说明见 `docs/QUALITY-CHECKS.md`。
