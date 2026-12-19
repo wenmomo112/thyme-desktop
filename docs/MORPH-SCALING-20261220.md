@@ -33,7 +33,13 @@
 - 触摸：`[SHIM]` 日志显示 down 与 up 均按 1/3 缩放（`1005,63 → 335,21`）；地址栏可点、maliit 键盘弹出/收起、新标签页热站正常显示。
 - 截图：`screenshots/morph-scaling-20261220/`。
 
-## 已知遗留
-- QtWebEngine 网页内容区对手指轻点/双指捏合的响应仍未生效（界面 chrome 正常、网页可正常加载且自适应宽度显示）。
-  下一步需要查 QtWebEngine 触摸事件坐标/合成路径（可能需在 `QQuickWebEngineView` 一侧做同样缩放）。
-- 全局恢复默认设置可用 `/root/bk/thyme-scale/*.orig` 与 `/root/bk/sys/*.orig` 回滚。
+- 触摸（真机注入 + `THYME_SHIM_DEBUG=1` 日志复核，2026-12-20 06:28）：
+  - 网页内容区：打开 `https://www.baidu.com`，tap 文章链接 → 成功跳转文章页（`4-baidu-article-loaded.png`）。
+  - 双指缩放：`pinch 250→850` 页面放大（`5-pinch-zoom-in.png`），`pinch 850→200` 还原（`6-pinch-zoom-out-restored.png`）。
+  - ≡ 菜单：tap 物理 (1005,212) 弹出完整中文抽屉（新窗口/书签/历史/下载/设置/缩放/电脑模式…，`7-drawer-menu-open.png`）。
+  - 此前在新标签页热站瓦片上“无反应”是因为该页的瓦片点击判定区与注入点不匹配，并非 webview 触摸失效。
+- 截图：`screenshots/morph-scaling-20261220/`。
+
+## 结论
+布局、地址栏/键盘、网页点击、双指缩放、菜单全部在真机验证通过；无已知遗留。
+回滚：`/root/bk/thyme-scale/*.orig` 与 `/root/bk/sys/*.orig`。
