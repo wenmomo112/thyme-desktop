@@ -11,6 +11,7 @@ deploy/
 ├── fix-panel-xml.py        # 把 xfce4-panel.xml 的 items 写回 thyme-*.desktop
 ├── make-icons.py           # 生成 8 枚彩色圆角汉字图标（需要 Pillow + Noto CJK）
 ├── thyme-boot.sh           # 开机钩子 9 段（udev 排在 X 之前）
+├── init                    # 自定义 PID1：挂载/getty/串口/网络钩子/sshd；密码经 THYME_ROOT_PASSWORD 注入
 ├── xorg.conf               # modesetting + libinput，1080x2340
 ├── bin/                    # 23 个可执行脚本
 ├── applications/           # thyme-*.desktop
