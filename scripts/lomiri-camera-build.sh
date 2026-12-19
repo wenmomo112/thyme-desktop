@@ -6,13 +6,13 @@
 #
 # 用法（在手机上，root）：
 #   sh lomiri-camera-build.sh deps     # 装运行时 QML 模块 + gstreamer 后端
-#   sh lomiri-camera-build.sh qzxing   # 编 QZXing（源码在 /tmp/qzxing-src）
-#   sh lomiri-camera-build.sh app      # 编 lomiri-camera-app（源码在 /tmp/lcapp）
+#   sh lomiri-camera-build.sh qzxing   # 编 QZXing（源码在 /root/qzxing-src）
+#   sh lomiri-camera-build.sh app      # 编 lomiri-camera-app（源码在 /root/lcapp）
 #   sh lomiri-camera-build.sh run      # 在 Lomiri 下试启动并抓日志
 
 set -u
 J=${J:-2}
-LOG=/tmp/lomiri-camera-build.log
+LOG=/root/lomiri-camera-build.log
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 
 case "${1:-all}" in
@@ -24,29 +24,31 @@ deps)
     libqt5multimedia5-plugins gstreamer1.0-tools gstreamer1.0-plugins-bad 2>&1 | tail -4
   ;;
 qzxing)
-  cd /tmp/qzxing-src/src || exit 1
-  mkdir -p build && cd build
-  cmake .. -DCMAKE_BUILD_TYPE=Release -DQZXING_MULTIMEDIA=ON -DQZXING_USE_QML=ON \
-    -DQZXING_USE_DECODER_QR_CODE=ON >/tmp/qz-cmake.log 2>&1 || { tail -20 /tmp/qz-cmake.log; exit 1; }
-  nohup nice -n 10 make -j"$J" >/tmp/qz-make.log 2>&1
-  log "QZXing make 已在后台，日志 /tmp/qz-make.log"
+  cd /root/qzxing-src/src || exit 1
+  rm -rf build && mkdir -p build && cd build
+  # 必须是共享库：lomiri-camera-app 用 Q_DECL_IMPORT 链接 qzxing（-DQZXING_LIBRARY）
+  cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DQZXING_MULTIMEDIA=ON -DQZXING_USE_QML=ON \
+    -DQZXING_USE_DECODER_QR_CODE=ON >/root/qz-cmake.log 2>&1 || { tail -20 /root/qz-cmake.log; exit 1; }
+  nohup nice -n 10 make -j"$J" >/root/qz-make.log 2>&1
+  log "QZXing make 已在后台，日志 /root/qz-make.log"
   ;;
 qzxing-install)
-  cd /tmp/qzxing-src/src/build || exit 1
+  cd /root/qzxing-src/src/build || exit 1
   install -m644 libqzxing.so* /usr/local/lib/ && ldconfig
   install -d /usr/local/include/qzxing
-  install -m644 ../QZXing.h ../QZXing_global.h /usr/local/include/qzxing/
+  install -m644 ../QZXing.h ../QZXing_global.h ../QZXingImageProvider.h ../CameraImageWrapper.h \
+    ../ImageHandler.h ../QZXingFilter.h /usr/local/include/qzxing/
   log "QZXing 已装到 /usr/local"
   ;;
 app)
-  cd /tmp/lcapp || exit 1
+  cd /root/lcapp || exit 1
   cmake -S . -B build -DCLICK_MODE=OFF -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH=/usr/local >/tmp/lca-cmake.log 2>&1 || { tail -30 /tmp/lca-cmake.log; exit 1; }
   nohup nice -n 10 make -C build -j"$J" >/tmp/lca-make.log 2>&1
   log "lomiri-camera-app make 已在后台，日志 /tmp/lca-make.log"
   ;;
 app-install)
-  cd /tmp/lcapp || exit 1
+  cd /root/lcapp || exit 1
   make -C build install >/tmp/lca-install.log 2>&1 && log "已安装" || tail -20 /tmp/lca-install.log
   ;;
 run)
