@@ -38,6 +38,22 @@ for d in lomiri lomiri-ui-toolkit lomiri-system-settings morph-browser; do
   fi
 done
 
+# 2b) 应用抽屉里缺中文名的桌面入口补 Name[zh_CN]
+python3 - <<'EOF'
+import re
+m = {
+ "/usr/share/applications/morph-browser.desktop": "浏览器",
+ "/usr/share/applications/lomiri-docviewer-app.desktop": "文档查看器",
+ "/usr/share/applications/lomiri-system-settings.desktop": "系统设置",
+}
+for p, zh in m.items():
+    s = open(p, encoding="utf-8").read()
+    if "Name[zh_CN]" in s:
+        continue
+    s = re.sub(r"(?m)^(Name=.*)$", r"\1\nName[zh_CN]=" + zh, s, count=1)
+    open(p, "w", encoding="utf-8").write(s)
+EOF
+
 # 3) morph 浏览器配置
 if [ -f "$CONF" ]; then
   sed -i 's/^autoFitToWidthEnabled=.*/autoFitToWidthEnabled=true/' "$CONF"
