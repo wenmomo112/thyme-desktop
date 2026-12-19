@@ -13,11 +13,15 @@
 #     已注入的 QT_WAYLAND_FORCE_DPI（systemctl --user unset-environment，逐个变量）。
 #  B. 给 Morph 打两个 QML 补丁（[thyme-fix] 标记）：布局按 逻辑=窗口/dpr 计算（360x759），
 #     把整个界面画进 1080 物理像素缓冲。
-#  C. 编译安装 LD_PRELOAD 垫片 libthymewlscale.so（源码 scripts/thyme-wlscale.cpp），在
-#     QWindowSystemInterface::handleTouchEvent 处把合成器送来的物理像素触摸坐标除以 dpr。
-#  D. 在 /usr/share/applications/morph-browser.desktop 的 Exec 前加
-#     env LD_PRELOAD=/usr/local/lib/thyme/libthymewlscale.so（仅对 Morph 生效；
+#  C. 编译安装 LD_PRELOAD 垫片 libthymewlscale.so（源码 scripts/thyme-wlscale.cpp）：
+#     - 在 QWindowSystemInterface::handleGeometryChange 处把 Lomiri 下发的物理像素
+#       configure（1080x2277）收敛成逻辑尺寸（360x759，即 物理/dpr），让 QML 拿到手机尺寸窗口；
+#     - 在 QWindowSystemInterface::handleTouchEvent 处把合成器送来的物理像素触摸坐标除以 dpr。
+#  D. 在 morph-browser.desktop 与 lomiri-system-settings.desktop 的 Exec 前加
+#     env LD_PRELOAD=/usr/local/lib/thyme/libthymewlscale.so（仅这两个应用生效；
 #     不要用 shell 包装 /usr/bin/morph-browser——lomiri-app-launch 下会启动失败）。
+#     系统设置正是靠 (C) 的窗口收敛从“平板双栏/列表”变回手机图标宫格，否则点击条目后
+#     详情页被推进屏幕外的第二栏，看起来毫无反应（见 docs/SETTINGS-SCALING-20261220.md）。
 #
 # 用法（手机 root）：  sh scripts/morph-scaling-fix.sh [thyme-wlscale.cpp 的路径]
 # 生效：重启 lomiri.service 或直接重开浏览器。
@@ -125,28 +129,32 @@ install -m 755 /tmp/libthymewlscale.so "$SHIM"
 rm -f /tmp/libthymewlscale.so
 echo "installed: $SHIM"
 
-# ---------- D. 仅对 Morph 注入 LD_PRELOAD ----------
+# ---------- D. 仅对 Morph / 系统设置注入 LD_PRELOAD ----------
 python3 - <<'EOF'
 import os, shutil
-p = "/usr/share/applications/morph-browser.desktop"
-bk = "/root/bk/thyme-scale/morph-browser.desktop.orig"
-if not os.path.exists(bk):
-    shutil.copy2(p, bk)
-s = open(p, encoding="utf-8").read()
-if "libthymewlscale.so" not in s:
-    out = []
-    for line in s.splitlines():
-        if line.startswith("Exec="):
-            rest = line[len("Exec="):].strip()
-            if rest.startswith("env "):
-                rest = rest[4:]
-            line = "Exec=env LD_PRELOAD=/usr/local/lib/thyme/libthymewlscale.so " + rest
-        out.append(line)
-    open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
-    print("patched:", p)
-else:
-    print("already patched:", p)
+bkdir = "/root/bk/thyme-scale"
+for p in ("/usr/share/applications/morph-browser.desktop",
+          "/usr/share/applications/lomiri-system-settings.desktop"):
+    if not os.path.exists(p):
+        print("skip (missing):", p); continue
+    bk = os.path.join(bkdir, os.path.basename(p) + ".orig")
+    if not os.path.exists(bk):
+        shutil.copy2(p, bk)
+    s = open(p, encoding="utf-8").read()
+    if "libthymewlscale.so" not in s:
+        out = []
+        for line in s.splitlines():
+            if line.startswith("Exec="):
+                rest = line[len("Exec="):].strip()
+                if rest.startswith("env "):
+                    rest = rest[4:]
+                line = "Exec=env LD_PRELOAD=/usr/local/lib/thyme/libthymewlscale.so " + rest
+            out.append(line)
+        open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
+        print("patched:", p)
+    else:
+        print("already patched:", p)
 EOF
 
-echo "done. 重启 lomiri.service 或重开浏览器后生效。"
-echo "（可选）THYME_SHIM_DEBUG=1 启动 Morph 可在 stderr 看到 [SHIM] 触摸坐标缩放日志。"
+echo "done. 重启 lomiri.service 或重开浏览器/系统设置后生效。"
+echo "（可选）THYME_SHIM_DEBUG=1 启动应用可在 stderr 看到 [SHIM] geom/touch 日志。"
